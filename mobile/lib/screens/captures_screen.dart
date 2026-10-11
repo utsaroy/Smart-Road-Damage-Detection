@@ -644,7 +644,6 @@ class _CapturesScreenState extends State<CapturesScreen> {
     bool isNewCapture = false,
   }) {
     final severityColor = AppTheme.getSeverityColor(report.severity);
-    final damageColor = AppTheme.getDamageTypeColor(report.damageType);
 
     showModalBottomSheet(
       context: context,

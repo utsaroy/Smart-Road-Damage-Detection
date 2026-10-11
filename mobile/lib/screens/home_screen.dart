@@ -41,7 +41,6 @@ class _HomeScreenState extends State<HomeScreen>
   DateTime? _lastAlertTime;
 
   String _selectedCategory = 'All';
-  bool _radarActive = true;
   final String _searchQuery = '';
 
   @override
@@ -59,6 +58,15 @@ class _HomeScreenState extends State<HomeScreen>
 
     _initCompass();
     _initUserLocation();
+  }
+
+  Future<void> _checkNotificationPermission() async {
+    if (ReportRepository.instance.pushNotificationsEnabled) {
+      final granted = await AlertService.isNotificationPermissionGranted();
+      if (!granted) {
+        await AlertService.requestNotificationPermission();
+      }
+    }
   }
 
   void _initCompass() {
@@ -98,11 +106,20 @@ class _HomeScreenState extends State<HomeScreen>
       });
     } catch (e) {
       debugPrint('HomeScreen: Error fetching GPS location: $e');
+    } finally {
+      // Safely schedule notification permission prompt AFTER location permission dialog has completely finished
+      if (mounted) {
+        Future.delayed(const Duration(milliseconds: 1200), () {
+          if (mounted) {
+            _checkNotificationPermission();
+          }
+        });
+      }
     }
   }
 
   void _checkProximityHazards(LatLng userLoc, ReportRepository repo) {
-    if (!_radarActive) return;
+    if (!repo.radarActive) return;
 
     final alerts = repo.alertsInRadius;
     if (alerts.isEmpty) return;
@@ -519,7 +536,7 @@ class _HomeScreenState extends State<HomeScreen>
                         );
                       },
                     ),
-                    if (_radarActive)
+                    if (repo.radarActive)
                       CircleLayer(
                         circles: [
                           CircleMarker(
@@ -812,7 +829,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _buildRadiusControl(ReportRepository repo) {
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppTheme.cardLight,
         borderRadius: BorderRadius.circular(25),
@@ -835,51 +852,6 @@ class _HomeScreenState extends State<HomeScreen>
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  setState(() => _radarActive = !_radarActive);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _radarActive
-                        ? AppTheme.lilacPill
-                        : AppTheme.chipBackground,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _radarActive
-                            ? Icons.sensors_rounded
-                            : Icons.sensors_off_rounded,
-                        size: 13,
-                        color: _radarActive
-                            ? AppTheme.jellyPurpleColor
-                            : AppTheme.textMuted,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        _radarActive ? 'ON' : 'OFF',
-                        style: TextStyle(
-                          color: _radarActive
-                              ? AppTheme.jellyPurpleColor
-                              : AppTheme.textMuted,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -911,7 +883,10 @@ class _HomeScreenState extends State<HomeScreen>
               max: 500,
               divisions: 49,
               onChanged: (value) {
-                repo.setAlertRadius(value);
+                repo.setAlertRadius(value, persistImmediately: false);
+              },
+              onChangeEnd: (value) {
+                repo.setAlertRadius(value, persistImmediately: true);
               },
             ),
           ),

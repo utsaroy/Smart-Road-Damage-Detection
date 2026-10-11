@@ -1019,6 +1019,14 @@ class ProfileScreen extends StatelessWidget {
     return Column(
       children: [
         _buildSettingToggleTile(
+          icon: Icons.sensors_rounded,
+          title: 'Hazard Alert Radar',
+          subtitle: 'Active driving proximity scanner and hazard detection',
+          value: repo.radarActive,
+          onChanged: repo.toggleRadarActive,
+        ),
+        const SizedBox(height: 8),
+        _buildSettingToggleTile(
           icon: Icons.volume_up_outlined,
           title: 'Sound Alerts',
           subtitle: 'Play proximity alert audio when near critical hazards',
@@ -1039,7 +1047,20 @@ class ProfileScreen extends StatelessWidget {
           title: 'Push Notifications',
           subtitle: 'Receive background alerts when driving near hazards',
           value: repo.pushNotificationsEnabled,
-          onChanged: repo.togglePushNotifications,
+          onChanged: (val) async {
+            if (val) {
+              final granted = await AlertService.requestNotificationPermission();
+              if (!granted && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Notification permission was denied in system settings.'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              }
+            }
+            repo.togglePushNotifications(val);
+          },
         ),
         const SizedBox(height: 8),
         _buildSettingToggleTile(
@@ -1072,6 +1093,13 @@ class ProfileScreen extends StatelessWidget {
               final willPlaySound = sound || allOff;
               final willVibrate = vibrate || allOff;
               final willPush = push || allOff;
+
+              if (willPush) {
+                final hasPerm = await AlertService.isNotificationPermissionGranted();
+                if (!hasPerm) {
+                  await AlertService.requestNotificationPermission();
+                }
+              }
 
               await AlertService.triggerAlert(
                 sound: willPlaySound,

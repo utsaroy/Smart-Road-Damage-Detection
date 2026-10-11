@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
@@ -23,6 +24,7 @@ class ReportRepository extends ChangeNotifier {
 
   // Settings
   double _alertRadius = 300.0;
+  bool _radarActive = true;
   bool _soundAlertsEnabled = true;
   bool _vibrationEnabled = true;
   bool _pushNotificationsEnabled = true;
@@ -37,6 +39,7 @@ class ReportRepository extends ChangeNotifier {
   UserStats get stats => _stats;
 
   double get alertRadius => _alertRadius;
+  bool get radarActive => _radarActive;
   bool get soundAlertsEnabled => _soundAlertsEnabled;
   bool get vibrationEnabled => _vibrationEnabled;
   bool get pushNotificationsEnabled => _pushNotificationsEnabled;
@@ -224,6 +227,9 @@ class ReportRepository extends ChangeNotifier {
         _alertRadius =
             double.tryParse(savedSettings['alertRadius']!) ?? _alertRadius;
       }
+      if (savedSettings.containsKey('radarActive')) {
+        _radarActive = savedSettings['radarActive'] == 'true';
+      }
       if (savedSettings.containsKey('soundAlertsEnabled')) {
         _soundAlertsEnabled = savedSettings['soundAlertsEnabled'] == 'true';
       }
@@ -278,10 +284,26 @@ class ReportRepository extends ChangeNotifier {
     );
   }
 
-  void setAlertRadius(double radius) {
+  Timer? _radiusDebounce;
+
+  void setAlertRadius(double radius, {bool persistImmediately = false}) {
     _alertRadius = radius.clamp(10.0, 500.0);
     notifyListeners();
-    DatabaseService.instance.saveSetting('alertRadius', _alertRadius.toString());
+
+    _radiusDebounce?.cancel();
+    if (persistImmediately) {
+      DatabaseService.instance.saveSetting('alertRadius', _alertRadius.toString());
+    } else {
+      _radiusDebounce = Timer(const Duration(milliseconds: 600), () {
+        DatabaseService.instance.saveSetting('alertRadius', _alertRadius.toString());
+      });
+    }
+  }
+
+  void toggleRadarActive(bool val) {
+    _radarActive = val;
+    notifyListeners();
+    DatabaseService.instance.saveSetting('radarActive', val.toString());
   }
 
   void toggleSoundAlerts(bool val) {

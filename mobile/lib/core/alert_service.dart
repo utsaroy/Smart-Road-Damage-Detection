@@ -6,6 +6,28 @@ class AlertService {
     'com.example.amar_path/alert',
   );
 
+  /// Check whether system notification permission is granted
+  static Future<bool> isNotificationPermissionGranted() async {
+    try {
+      final bool? granted =
+          await _channel.invokeMethod<bool>('checkNotificationPermission');
+      return granted ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Request system notification permission (prompts user dialog on Android 13+)
+  static Future<bool> requestNotificationPermission() async {
+    try {
+      final bool? granted =
+          await _channel.invokeMethod<bool>('requestNotificationPermission');
+      return granted ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   /// Trigger audio, vibration, and/or system push notification.
   static Future<void> triggerAlert({
     bool sound = true,
