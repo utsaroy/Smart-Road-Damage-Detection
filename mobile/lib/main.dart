@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'core/theme.dart';
 import 'core/models.dart';
 import 'core/report_repository.dart';
+import 'core/location_service.dart';
 import 'screens/home_screen.dart';
 import 'screens/captures_screen.dart';
 import 'screens/camera_capture_screen.dart';
@@ -22,6 +23,8 @@ void main() async {
 
   // Hydrate local repository from SQLite database
   await ReportRepository.instance.init();
+  // Hydrate last known GPS position to eliminate initial Dhaka jump
+  await LocationService.instance.init();
 
   runApp(const SmartRoadApp());
 }

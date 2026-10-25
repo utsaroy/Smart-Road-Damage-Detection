@@ -56,12 +56,40 @@ class ReportRepository extends ChangeNotifier {
 
   List<HazardAlert> get alertsInRadius {
     return _alerts.where((a) {
+      if (a.distanceMeters <= 0) return false;
       final matchesRadius = a.distanceMeters <= _alertRadius;
       if (_criticalOnlyAlerts) {
         return matchesRadius && (a.severity == 'Critical' || a.severity == 'High');
       }
       return matchesRadius;
     }).toList();
+  }
+
+  /// Returns active road hazards physically within [alertRadius] of [userLocation].
+  /// Real geodesic distance is computed dynamically for each hazard using Haversine formula.
+  List<MapHazardItem> getAlertsNearLocation(LatLng userLocation) {
+    if (!_radarActive) return [];
+
+    final all = getMapHazardItems(userLocation);
+    final inRadius = all.where((item) {
+      // Must not be resolved
+      if (item.sourceReport?.status.toLowerCase() == 'resolved') return false;
+
+      // Must be physically within the configured alert radius
+      if (item.distanceMeters > _alertRadius) return false;
+
+      // Filter critical-only if setting enabled
+      if (_criticalOnlyAlerts &&
+          item.severity != 'Critical' &&
+          item.severity != 'High') {
+        return false;
+      }
+
+      return true;
+    }).toList();
+
+    inRadius.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
+    return inRadius;
   }
 
   /// Calculates geodesic distance between two coordinates in meters (Haversine formula)

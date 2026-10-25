@@ -83,12 +83,23 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final loc = await LocationService.instance.getCurrentLocation();
       if (mounted) {
+        final dist = LocationService.instance.distanceBetween(
+          _userLocation.latitude,
+          _userLocation.longitude,
+          loc.latitude,
+          loc.longitude,
+        );
         setState(() {
           _userLocation = loc;
         });
-        try {
-          _mapController.move(loc, 15.0);
-        } catch (_) {}
+        if (dist > 15.0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            try {
+              _mapController.move(loc, 15.5);
+            } catch (_) {}
+          });
+        }
+        _checkProximityHazards(loc, ReportRepository.instance);
       }
 
       // Subscribe to real-time device movement
@@ -111,30 +122,24 @@ class _HomeScreenState extends State<HomeScreen>
       if (mounted) {
         Future.delayed(const Duration(milliseconds: 1200), () {
           if (mounted) {
-            _checkNotificationPermission();
+            _checkNotificationPermission().then((_) {
+              if (mounted) {
+                _checkProximityHazards(_userLocation, ReportRepository.instance);
+              }
+            });
           }
         });
       }
     }
   }
 
-  void _checkProximityHazards(LatLng userLoc, ReportRepository repo) {
+  Future<void> _checkProximityHazards(LatLng userLoc, ReportRepository repo) async {
     if (!repo.radarActive) return;
 
-    final alerts = repo.alertsInRadius;
+    final alerts = repo.getAlertsNearLocation(userLoc);
     if (alerts.isEmpty) return;
 
-    final activeHazards = alerts.where((a) => a.isActive).toList();
-    if (activeHazards.isEmpty) return;
-
-    activeHazards.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
-    final closest = activeHazards.first;
-
-    if (repo.criticalOnlyAlerts &&
-        closest.severity != 'Critical' &&
-        closest.severity != 'High') {
-      return;
-    }
+    final closest = alerts.first;
 
     final now = DateTime.now();
     if (_lastAlertedHazardId != closest.id ||
@@ -143,12 +148,31 @@ class _HomeScreenState extends State<HomeScreen>
       _lastAlertedHazardId = closest.id;
       _lastAlertTime = now;
 
-      AlertService.triggerAlert(
+      // Verify permission before attempting alert
+      if (repo.pushNotificationsEnabled) {
+        final hasPerm = await AlertService.isNotificationPermissionGranted();
+        if (!hasPerm) {
+          final granted = await AlertService.requestNotificationPermission();
+          if (!granted) {
+            // Still play sound & vibration even if user denied push notifications
+            await AlertService.triggerAlert(
+              sound: repo.soundAlertsEnabled,
+              vibrate: repo.vibrationEnabled,
+              notification: false,
+              title: '${closest.severity} ${closest.damageType} Alert',
+              message: '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} away',
+            );
+            return;
+          }
+        }
+      }
+
+      await AlertService.triggerAlert(
         sound: repo.soundAlertsEnabled,
         vibrate: repo.vibrationEnabled,
         notification: repo.pushNotificationsEnabled,
         title: '${closest.severity} ${closest.damageType} Alert',
-        message: '${closest.distanceMeters.toInt()}m away',
+        message: '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} away',
       );
     }
   }
@@ -466,6 +490,11 @@ class _HomeScreenState extends State<HomeScreen>
     int userCaptureCount,
   ) {
     final displayCenter = _userLocation;
+    final inRadiusHazards = repo.getAlertsNearLocation(displayCenter);
+    final hasHazardInRadius = inRadiusHazards.isNotEmpty;
+    final alertColor = hasHazardInRadius
+        ? AppTheme.getSeverityColor(inRadiusHazards.first.severity)
+        : AppTheme.jellyPurpleColor;
 
     return GestureDetector(
       onTap: () => _openFullScreenMap(focusLocation: displayCenter),
@@ -492,10 +521,11 @@ class _HomeScreenState extends State<HomeScreen>
                   mapController: _mapController,
                   options: MapOptions(
                     initialCenter: displayCenter,
-                    initialZoom: 15.0,
+                    initialZoom: 15.5,
+                    backgroundColor: const Color(0xFF0F172A),
                     onMapReady: () {
                       try {
-                        _mapController.move(displayCenter, 15.0);
+                        _mapController.move(displayCenter, 15.5);
                       } catch (_) {}
                     },
                     interactionOptions: const InteractionOptions(
@@ -506,7 +536,7 @@ class _HomeScreenState extends State<HomeScreen>
                     TileLayer(
                       urlTemplate:
                           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.example.amar_path',
+                      userAgentPackageName: 'amar_path_road_hazard_detection',
                       maxZoom: 19,
                       tileBuilder: (context, tileWidget, tile) {
                         return ColorFiltered(
@@ -539,15 +569,25 @@ class _HomeScreenState extends State<HomeScreen>
                     if (repo.radarActive)
                       CircleLayer(
                         circles: [
+                          // Outer glowing radar pulse boundary
+                          CircleMarker(
+                            point: displayCenter,
+                            radius: repo.alertRadius * 1.02,
+                            useRadiusInMeter: true,
+                            color: Colors.transparent,
+                            borderColor: alertColor.withValues(alpha: 0.35),
+                            borderStrokeWidth: 1.2,
+                          ),
+                          // Primary radar radius boundary
                           CircleMarker(
                             point: displayCenter,
                             radius: repo.alertRadius,
                             useRadiusInMeter: true,
-                            color: AppTheme.accentAmber.withValues(alpha: 0.08),
-                            borderColor: AppTheme.accentAmber.withValues(
-                              alpha: 0.65,
+                            color: alertColor.withValues(
+                              alpha: hasHazardInRadius ? 0.20 : 0.14,
                             ),
-                            borderStrokeWidth: 1.5,
+                            borderColor: alertColor.withValues(alpha: 0.90),
+                            borderStrokeWidth: hasHazardInRadius ? 3.0 : 2.4,
                           ),
                         ],
                       ),
@@ -732,18 +772,30 @@ class _HomeScreenState extends State<HomeScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.track_changes,
                             size: 12,
-                            color: AppTheme.aiLavender,
+                            color: repo.radarActive
+                                ? (hasHazardInRadius
+                                    ? alertColor
+                                    : AppTheme.jellyPurpleColor)
+                                : AppTheme.textMuted,
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            'Radar: ${repo.alertRadius.toInt()}m',
-                            style: const TextStyle(
-                              color: AppTheme.textPrimary,
+                            repo.radarActive
+                                ? (hasHazardInRadius
+                                    ? '${inRadiusHazards.length} in ${repo.alertRadius.toInt()}m'
+                                    : 'Radar: ${repo.alertRadius.toInt()}m')
+                                : 'Radar: OFF',
+                            style: TextStyle(
+                              color: repo.radarActive
+                                  ? (hasHazardInRadius
+                                      ? alertColor
+                                      : AppTheme.textPrimary)
+                                  : AppTheme.textMuted,
                               fontSize: 10,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
@@ -887,6 +939,7 @@ class _HomeScreenState extends State<HomeScreen>
               },
               onChangeEnd: (value) {
                 repo.setAlertRadius(value, persistImmediately: true);
+                _checkProximityHazards(_userLocation, repo);
               },
             ),
           ),

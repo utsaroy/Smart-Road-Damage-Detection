@@ -207,20 +207,16 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
               FlutterMap(
                 mapController: _mapController,
                 options: MapOptions(
-                  initialCenter: _userLocation,
-                  initialZoom: 15.0,
+                  initialCenter: widget.initialFocusLocation ?? _userLocation,
+                  initialZoom: widget.initialFocusLocation != null ? 16.5 : 15.5,
                   minZoom: 3.0,
                   maxZoom: 19.0,
+                  backgroundColor: _mapStyle == 'dark'
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFE2E8F0),
                   interactionOptions: const InteractionOptions(
                     flags: InteractiveFlag.all,
                   ),
-                  onMapReady: () {
-                    if (widget.initialFocusLocation != null) {
-                      try {
-                        _mapController.move(widget.initialFocusLocation!, 16.5);
-                      } catch (_) {}
-                    }
-                  },
                   onTap: (tapPosition, point) {
                     if (_selectedItem != null) {
                       setState(() => _selectedItem = null);
@@ -230,8 +226,9 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                 children: [
                   // Map Tiles
                   TileLayer(
+                    key: ValueKey('tile_layer_$_mapStyle'),
                     urlTemplate: _getTileUrl(),
-                    userAgentPackageName: 'com.example.amar_path',
+                    userAgentPackageName: 'amar_path_road_hazard_detection',
                     maxZoom: 19,
                     tileBuilder: _mapStyle == 'dark'
                         ? (context, tileWidget, tile) {
