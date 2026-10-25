@@ -1,0 +1,193 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'supabase_config.dart';
+
+/// User profile model corresponding to the Supabase `profiles` table
+class UserProfile {
+  final String id;
+  final String email;
+  final String fullName;
+  final String role;
+  final String? avatarUrl;
+
+  const UserProfile({
+    required this.id,
+    required this.email,
+    required this.fullName,
+    this.role = 'citizen',
+    this.avatarUrl,
+  });
+
+  factory UserProfile.fromMap(Map<String, dynamic> map) {
+    return UserProfile(
+      id: map['id']?.toString() ?? '',
+      email: map['email']?.toString() ?? '',
+      fullName: map['full_name']?.toString() ?? 'Citizen User',
+      role: map['role']?.toString() ?? 'citizen',
+      avatarUrl: map['avatar_url']?.toString(),
+    );
+  }
+}
+
+/// Service managing Supabase authentication, sessions, and user profiles
+class AuthService extends ChangeNotifier {
+  static final AuthService instance = AuthService._internal();
+  AuthService._internal();
+
+  StreamSubscription<AuthState>? _authSubscription;
+  UserProfile? _currentProfile;
+  bool _isLoading = false;
+
+  UserProfile? get currentProfile => _currentProfile;
+  bool get isLoading => _isLoading;
+  bool get isAuthenticated =>
+      SupabaseConfig.clientOrNull?.auth.currentUser != null;
+  User? get currentUser => SupabaseConfig.clientOrNull?.auth.currentUser;
+
+  String get displayName {
+    if (_currentProfile != null && _currentProfile!.fullName.isNotEmpty) {
+      return _currentProfile!.fullName;
+    }
+    return currentUser?.email?.split('@').first ?? 'Citizen';
+  }
+
+  String get displayEmail {
+    return currentUser?.email ?? '';
+  }
+
+  String get displayRole {
+    return _currentProfile?.role.toUpperCase() ?? 'CITIZEN';
+  }
+
+  /// Initialize listener for Supabase auth state transitions
+  void init() {
+    final client = SupabaseConfig.clientOrNull;
+    if (client == null) return;
+
+    _authSubscription?.cancel();
+    _authSubscription =
+        client.auth.onAuthStateChange.listen((data) async {
+      final AuthChangeEvent event = data.event;
+      final Session? session = data.session;
+
+      if (event == AuthChangeEvent.signedIn ||
+          event == AuthChangeEvent.tokenRefreshed ||
+          event == AuthChangeEvent.userUpdated) {
+        if (session != null) {
+          await fetchUserProfile();
+        }
+      } else if (event == AuthChangeEvent.signedOut) {
+        _currentProfile = null;
+        notifyListeners();
+      }
+    });
+
+    if (currentUser != null) {
+      fetchUserProfile();
+    }
+  }
+
+  /// Load profile row from the Supabase public.profiles table
+  Future<void> fetchUserProfile() async {
+    final client = SupabaseConfig.clientOrNull;
+    final user = currentUser;
+    if (client == null || user == null) {
+      _currentProfile = null;
+      notifyListeners();
+      return;
+    }
+
+    try {
+      final data = await client
+          .from('profiles')
+          .select()
+          .eq('id', user.id)
+          .maybeSingle();
+
+      if (data != null) {
+        _currentProfile = UserProfile.fromMap(data);
+      } else {
+        // Fallback profile if row was not yet created by DB trigger
+        _currentProfile = UserProfile(
+          id: user.id,
+          email: user.email ?? '',
+          fullName: user.userMetadata?['full_name']?.toString() ?? 'Citizen',
+          role: 'citizen',
+        );
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[AuthService] Error fetching profile: $e');
+    }
+  }
+
+  /// Sign in with email and password
+  Future<void> signIn({
+    required String email,
+    required String password,
+  }) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await SupabaseConfig.client.auth.signInWithPassword(
+        email: email.trim(),
+        password: password,
+      );
+      if (response.user != null) {
+        await fetchUserProfile();
+      }
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Sign up a new citizen or authority user
+  Future<void> signUp({
+    required String email,
+    required String password,
+    required String fullName,
+    String role = 'citizen',
+  }) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await SupabaseConfig.client.auth.signUp(
+        email: email.trim(),
+        password: password,
+        data: {
+          'full_name': fullName.trim(),
+          'role': role,
+        },
+      );
+      if (response.user != null) {
+        await fetchUserProfile();
+      }
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Sign out from Supabase session
+  Future<void> signOut() async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      _currentProfile = null;
+      await SupabaseConfig.client.auth.signOut();
+    } catch (e) {
+      debugPrint('[AuthService] Sign out error: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
+  }
+}

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../core/report_repository.dart';
 import '../core/detection_service.dart';
+import '../core/sync_service.dart';
 
 /// Full-screen in-app camera capture and AI scanner HUD.
 class CameraCaptureScreen extends StatefulWidget {
@@ -260,8 +261,9 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           'camera',
         );
 
-        // Save report to repository
+        // Save report to repository and sync with cloud
         await ReportRepository.instance.addReport(result.report);
+        SyncService.instance.syncNow();
 
         if (mounted) {
           Navigator.of(context).pop(result);
@@ -312,8 +314,9 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           'gallery',
         );
 
-        // Save report to repository
+        // Save report to repository and sync with cloud
         await ReportRepository.instance.addReport(result.report);
+        SyncService.instance.syncNow();
 
         if (mounted) {
           Navigator.of(context).pop(result);

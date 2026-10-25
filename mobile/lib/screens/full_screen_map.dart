@@ -14,6 +14,7 @@ import '../core/report_repository.dart';
 import '../core/location_service.dart';
 import '../core/compass_service.dart';
 import '../widgets/heading_cone_painter.dart';
+import '../widgets/report_image.dart';
 
 /// Full screen interactive hazard map screen displaying all detected road damages,
 /// user camera captures, and radar hazard alerts.
@@ -702,8 +703,10 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
       item.longitude,
     );
 
-    final hasPhoto =
-        item.imagePath != null && File(item.imagePath!).existsSync();
+    final hasPhoto = item.imagePath != null &&
+        item.imagePath!.isNotEmpty &&
+        (item.imagePath!.startsWith('http') ||
+            File(item.imagePath!).existsSync());
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -725,11 +728,10 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
               if (hasPhoto)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),
-                  child: Image.file(
-                    File(item.imagePath!),
+                  child: ReportImage(
+                    imagePath: item.imagePath,
                     width: 48,
                     height: 48,
-                    fit: BoxFit.cover,
                   ),
                 )
               else

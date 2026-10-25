@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../core/models.dart';
+import 'report_image.dart';
 
 /// Renders either the real captured image file or a procedural asphalt canvas
 /// with mathematically exact AI bounding boxes, corner brackets, and confidence badges.
@@ -92,7 +93,8 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
 
   void _openFullScreenViewer() {
     final path = widget.report.imagePath;
-    if (path == null || !File(path).existsSync()) return;
+    if (path == null || path.isEmpty) return;
+    if (!path.startsWith('http') && !File(path).existsSync()) return;
 
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -111,7 +113,8 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
     final hasRealImage =
         widget.report.imagePath != null &&
         widget.report.imagePath!.isNotEmpty &&
-        File(widget.report.imagePath!).existsSync();
+        (widget.report.imagePath!.startsWith('http') ||
+            File(widget.report.imagePath!).existsSync());
 
     final severityColor = AppTheme.getSeverityColor(widget.report.severity);
     final damageColor = AppTheme.getDamageTypeColor(widget.report.damageType);
@@ -137,12 +140,9 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
             if (hasRealImage)
               GestureDetector(
                 onTap: widget.isThumbnail ? null : _openFullScreenViewer,
-                child: Image.file(
-                  File(widget.report.imagePath!),
+                child: ReportImage(
+                  imagePath: widget.report.imagePath,
                   fit: _currentFit,
-                  cacheWidth: widget.isThumbnail ? 200 : 1080,
-                  errorBuilder: (context, error, stackTrace) =>
-                      _buildProceduralCanvas(damageColor, severityColor),
                 ),
               )
             else
@@ -504,8 +504,8 @@ class _FullScreenDamageViewer extends StatelessWidget {
               final List<Widget> stackChildren = [
                 Positioned.fromRect(
                   rect: destinationRect,
-                  child: Image.file(
-                    File(report.imagePath!),
+                  child: ReportImage(
+                    imagePath: report.imagePath,
                     fit: BoxFit.contain,
                   ),
                 ),

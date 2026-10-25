@@ -10,6 +10,7 @@ import '../core/models.dart';
 import '../core/report_repository.dart';
 import '../widgets/crack_visual_widget.dart';
 import '../widgets/jelly_badge.dart';
+import '../widgets/report_image.dart';
 import 'full_screen_map.dart';
 
 /// Captures screen — lists all damage capture history and detailed inspection views.
@@ -396,8 +397,10 @@ class _CapturesScreenState extends State<CapturesScreen> {
   /// Card item in history list styled like the homepage bordered cards
   Widget _buildReportCard(DamageReport report) {
     final severityColor = AppTheme.getSeverityColor(report.severity);
-    final hasPhoto =
-        report.imagePath != null && File(report.imagePath!).existsSync();
+    final hasPhoto = report.imagePath != null &&
+        report.imagePath!.isNotEmpty &&
+        (report.imagePath!.startsWith('http') ||
+            File(report.imagePath!).existsSync());
     final timeStr = _formatTimeAgo(report.timestamp);
 
     final isGpsOrUnavailable =
@@ -429,17 +432,10 @@ class _CapturesScreenState extends State<CapturesScreen> {
                 borderRadius: BorderRadius.circular(16),
                 child: Stack(
                   children: [
-                    Image.file(
-                      File(report.imagePath!),
+                    ReportImage(
+                      imagePath: report.imagePath,
                       width: 48,
                       height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          JellyBadge.fromDamageType(
-                            report.damageType,
-                            size: 48,
-                            iconSize: 22,
-                          ),
                     ),
                     Positioned(
                       bottom: 0,

@@ -14,8 +14,10 @@ import '../core/report_repository.dart';
 import '../core/location_service.dart';
 import '../core/compass_service.dart';
 import '../core/alert_service.dart';
+import '../core/sync_service.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/heading_cone_painter.dart';
+import '../widgets/report_image.dart';
 import 'full_screen_map.dart';
 import 'profile_screen.dart';
 
@@ -100,6 +102,7 @@ class _HomeScreenState extends State<HomeScreen>
           });
         }
         _checkProximityHazards(loc, ReportRepository.instance);
+        SyncService.instance.syncNow(userLocation: loc);
       }
 
       // Subscribe to real-time device movement
@@ -969,8 +972,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _buildHazardCard(MapHazardItem hazard) {
     final severityColor = AppTheme.getSeverityColor(hazard.severity);
-    final hasImage =
-        hazard.imagePath != null && File(hazard.imagePath!).existsSync();
+    final hasImage = hazard.imagePath != null &&
+        hazard.imagePath!.isNotEmpty &&
+        (hazard.imagePath!.startsWith('http') ||
+            File(hazard.imagePath!).existsSync());
     final timeStr = _formatTimeAgo(hazard.timestamp);
     final distStr = hazard.distanceMeters < 1000
         ? '${hazard.distanceMeters.toInt()}m'
@@ -1000,17 +1005,10 @@ class _HomeScreenState extends State<HomeScreen>
                 borderRadius: BorderRadius.circular(16),
                 child: Stack(
                   children: [
-                    Image.file(
-                      File(hazard.imagePath!),
+                    ReportImage(
+                      imagePath: hazard.imagePath,
                       width: 48,
                       height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          JellyBadge.fromDamageType(
-                            hazard.damageType,
-                            size: 48,
-                            iconSize: 22,
-                          ),
                     ),
                     Positioned(
                       bottom: 0,
@@ -1216,8 +1214,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _showHazardDetailDialog(MapHazardItem hazard) {
     final severityColor = AppTheme.getSeverityColor(hazard.severity);
-    final hasImage =
-        hazard.imagePath != null && File(hazard.imagePath!).existsSync();
+    final hasImage = hazard.imagePath != null &&
+        hazard.imagePath!.isNotEmpty &&
+        (hazard.imagePath!.startsWith('http') ||
+            File(hazard.imagePath!).existsSync());
 
     showModalBottomSheet(
       context: context,
@@ -1251,11 +1251,10 @@ class _HomeScreenState extends State<HomeScreen>
                   borderRadius: BorderRadius.circular(14),
                   child: Stack(
                     children: [
-                      Image.file(
-                        File(hazard.imagePath!),
+                      ReportImage(
+                        imagePath: hazard.imagePath,
                         width: double.infinity,
                         height: 160,
-                        fit: BoxFit.cover,
                       ),
                       Positioned(
                         top: 10,

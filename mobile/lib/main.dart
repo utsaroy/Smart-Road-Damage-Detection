@@ -2,10 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'core/theme.dart';
 import 'core/models.dart';
 import 'core/report_repository.dart';
 import 'core/location_service.dart';
+import 'core/supabase_config.dart';
+import 'core/auth_service.dart';
+import 'core/sync_service.dart';
+import 'screens/auth_gate.dart';
 import 'screens/home_screen.dart';
 import 'screens/captures_screen.dart';
 import 'screens/camera_capture_screen.dart';
@@ -21,10 +27,20 @@ void main() async {
     ),
   );
 
+  // Initialize Supabase Cloud Backend
+  await Supabase.initialize(
+    url: SupabaseConfig.supabaseUrl,
+    publishableKey: SupabaseConfig.supabasePublishableKey,
+  );
+  AuthService.instance.init();
+
   // Hydrate local repository from SQLite database
   await ReportRepository.instance.init();
   // Hydrate last known GPS position to eliminate initial Dhaka jump
   await LocationService.instance.init();
+
+  // Check if any reports need to be uploaded to cloud
+  SyncService.instance.checkPendingUploads();
 
   runApp(const SmartRoadApp());
 }
@@ -40,7 +56,7 @@ class SmartRoadApp extends StatelessWidget {
       theme: AppTheme.lightTheme.copyWith(
         textTheme: GoogleFonts.interTextTheme(AppTheme.lightTheme.textTheme),
       ),
-      home: const MainShell(),
+      home: const AuthGate(),
     );
   }
 }

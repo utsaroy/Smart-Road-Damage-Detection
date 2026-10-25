@@ -405,6 +405,15 @@ class ReportRepository extends ChangeNotifier {
     }
   }
 
+  Future<void> updateReport(DamageReport report) async {
+    final idx = _reports.indexWhere((r) => r.id == report.id);
+    if (idx != -1) {
+      _reports[idx] = report;
+      notifyListeners();
+    }
+    await DatabaseService.instance.insertReport(report);
+  }
+
   void toggleResolve(String reportId) {
     final idx = _reports.indexWhere((r) => r.id == reportId);
     if (idx != -1) {

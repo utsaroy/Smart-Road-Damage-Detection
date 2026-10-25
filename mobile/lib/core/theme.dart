@@ -57,6 +57,13 @@ class AppTheme {
   static const Color chipBorder = Color(0xFFE5E7EB);
   static const Color lilacPill = Color(0xFFEAE6FE);
 
+  // Extended theme aliases
+  static const Color primary = jellyPurpleColor;
+  static const Color cardBackground = surfaceLight;
+  static const Color danger = jellyPinkColor;
+  static const Color accentCyan = jellyBlueColor;
+  static const Color electricViolet = jellyPurpleColor;
+
   // Backward-compatibility aliases for existing widgets
   static const Color primaryDark = background;
   static const Color surfaceDark = surfaceLight;

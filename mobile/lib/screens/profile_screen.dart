@@ -8,8 +8,12 @@ import '../core/theme.dart';
 import '../core/models.dart';
 import '../core/report_repository.dart';
 import '../core/alert_service.dart';
+import '../core/auth_service.dart';
+import '../core/sync_service.dart';
+import '../core/location_service.dart';
 import '../widgets/section_header.dart';
 import '../widgets/jelly_badge.dart';
+import '../widgets/report_image.dart';
 
 /// Profile screen — shows activity overview, contribution overview,
 /// recent inspections list, and comprehensive settings & system options.
@@ -150,7 +154,7 @@ class ProfileScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Profile Identity Card
-                      _buildProfileCard(),
+                      _buildProfileCard(context),
                       const SizedBox(height: 22),
 
                       // 1. Activity Overview Section
@@ -238,97 +242,118 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildProfileCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: AppTheme.obsidianBlack.withValues(alpha: 0.25),
-          width: 1.5,
-        ),
-        boxShadow: AppTheme.cardShadow,
-      ),
-      child: Row(
-        children: [
-          // Avatar
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppTheme.obsidianBlack,
-              boxShadow: AppTheme.cardShadow,
+  Widget _buildProfileCard(BuildContext context) {
+    final auth = AuthService.instance;
+
+    return ListenableBuilder(
+      listenable: auth,
+      builder: (context, _) {
+        final name = auth.displayName;
+        final email = auth.displayEmail;
+        final role = auth.displayRole;
+
+        final parts = name.trim().split(' ').where((p) => p.isNotEmpty).toList();
+        final initials = parts.isNotEmpty
+            ? (parts.length > 1
+                ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
+                : parts[0][0].toUpperCase())
+            : 'UR';
+
+        return Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: AppTheme.obsidianBlack.withValues(alpha: 0.25),
+              width: 1.5,
             ),
-            child: const Center(
-              child: Text(
-                'UR',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
+            boxShadow: AppTheme.cardShadow,
+          ),
+          child: Row(
+            children: [
+              // Avatar
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.obsidianBlack,
+                  boxShadow: AppTheme.cardShadow,
+                ),
+                child: Center(
+                  child: Text(
+                    initials,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 16),
+              const SizedBox(width: 16),
 
-          // User Info
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Utsa Roy',
-                  style: TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 3),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppTheme.accentAmber.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.verified,
-                        size: 14,
-                        color: AppTheme.accentAmber,
+              // User Info
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
                       ),
-                      SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          'utsaroy3@gmail.com',
-                          style: TextStyle(
-                            color: AppTheme.accentAmber,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          decoration: BoxDecoration(
+                            color: AppTheme.accentCyan.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            role,
+                            style: const TextStyle(
+                              color: AppTheme.accentCyan,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            email,
+                            style: const TextStyle(
+                              color: AppTheme.textSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -712,8 +737,10 @@ class ProfileScreen extends StatelessWidget {
   /// Recent Inspection card item
   Widget _buildProfileReportCard(DamageReport report, BuildContext context) {
     final severityColor = AppTheme.getSeverityColor(report.severity);
-    final hasPhoto =
-        report.imagePath != null && File(report.imagePath!).existsSync();
+    final hasPhoto = report.imagePath != null &&
+        report.imagePath!.isNotEmpty &&
+        (report.imagePath!.startsWith('http') ||
+            File(report.imagePath!).existsSync());
     final timeStr = _formatTimeAgo(report.timestamp);
 
     final isGpsOrUnavailable =
@@ -744,17 +771,10 @@ class ProfileScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
                 child: Stack(
                   children: [
-                    Image.file(
-                      File(report.imagePath!),
+                    ReportImage(
+                      imagePath: report.imagePath,
                       width: 48,
                       height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          JellyBadge.fromDamageType(
-                            report.damageType,
-                            size: 48,
-                            iconSize: 22,
-                          ),
                     ),
                     Positioned(
                       bottom: 0,
@@ -904,8 +924,10 @@ class ProfileScreen extends StatelessWidget {
 
   void _showReportDetailDialog(DamageReport report, BuildContext context) {
     final severityColor = AppTheme.getSeverityColor(report.severity);
-    final hasImage =
-        report.imagePath != null && File(report.imagePath!).existsSync();
+    final hasImage = report.imagePath != null &&
+        report.imagePath!.isNotEmpty &&
+        (report.imagePath!.startsWith('http') ||
+            File(report.imagePath!).existsSync());
 
     showModalBottomSheet(
       context: context,
@@ -935,11 +957,10 @@ class ProfileScreen extends StatelessWidget {
               if (hasImage) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: Image.file(
-                    File(report.imagePath!),
+                  child: ReportImage(
+                    imagePath: report.imagePath,
                     width: double.infinity,
                     height: 180,
-                    fit: BoxFit.cover,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -1366,6 +1387,145 @@ class ProfileScreen extends StatelessWidget {
             },
             child: const Text('Reset', style: TextStyle(fontSize: 11)),
           ),
+        ),
+        const SizedBox(height: 8),
+
+        // Cloud Database & Storage Sync
+        ListenableBuilder(
+          listenable: SyncService.instance,
+          builder: (context, _) {
+            final sync = SyncService.instance;
+            final isSyncing = sync.isSyncing;
+            final pending = sync.pendingUploads;
+
+            return _buildMenuTile(
+              icon: Icons.cloud_sync_outlined,
+              title: 'Cloud Database & Storage Sync',
+              subtitle: isSyncing
+                  ? 'Syncing reports & photos with Supabase...'
+                  : (pending > 0
+                      ? '$pending pending photo upload(s)'
+                      : 'All road hazard records synchronized'),
+              trailing: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  minimumSize: const Size(60, 32),
+                  side: const BorderSide(color: AppTheme.borderMedium),
+                  foregroundColor: AppTheme.textPrimary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: isSyncing
+                    ? null
+                    : () async {
+                        HapticFeedback.lightImpact();
+                        await sync.syncNow(
+                          userLocation:
+                              LocationService.instance.lastKnownLocation,
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(sync.lastError != null
+                                  ? 'Sync failed: ${sync.lastError}'
+                                  : 'Cloud sync complete!'),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      },
+                child: isSyncing
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Sync', style: TextStyle(fontSize: 11)),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+
+        // Account / Authentication Session
+        ListenableBuilder(
+          listenable: AuthService.instance,
+          builder: (context, _) {
+            final auth = AuthService.instance;
+
+            return _buildMenuTile(
+              icon: Icons.logout_rounded,
+              title: 'Sign Out of Account',
+              subtitle: 'Logged in as ${auth.displayEmail}',
+              isDestructive: true,
+              trailing: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  minimumSize: const Size(64, 32),
+                  side: BorderSide(
+                    color: AppTheme.severityHigh.withValues(alpha: 0.6),
+                  ),
+                  foregroundColor: AppTheme.severityHigh,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () async {
+                  HapticFeedback.mediumImpact();
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      title: const Text(
+                        'Sign Out?',
+                        style: TextStyle(
+                          color: AppTheme.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      content: const Text(
+                        'Are you sure you want to log out of Amar Path?',
+                        style: TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(false),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(true),
+                          child: const Text(
+                            'Sign Out',
+                            style: TextStyle(color: AppTheme.severityHigh),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+
+                  if (confirm == true) {
+                    await auth.signOut();
+                    if (context.mounted) {
+                      Navigator.of(context).popUntil((route) => route.isFirst);
+                    }
+                  }
+                },
+                child: const Text(
+                  'Sign Out',
+                  style: TextStyle(fontSize: 11),
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 8),
 
