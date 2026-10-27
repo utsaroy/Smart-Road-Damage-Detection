@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import '../core/theme.dart';
 import '../core/models.dart';
 import '../core/report_repository.dart';
+import '../core/sync_service.dart';
 import '../widgets/crack_visual_widget.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/report_image.dart';
@@ -51,9 +52,18 @@ class _CapturesScreenState extends State<CapturesScreen> {
 
         return Scaffold(
           backgroundColor: AppTheme.background,
-          body: CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
+          body: RefreshIndicator(
+            color: AppTheme.accentCyan,
+            backgroundColor: Colors.white,
+            onRefresh: () async {
+              HapticFeedback.lightImpact();
+              await SyncService.instance.syncNow();
+            },
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: [
               // Clean Modern Header
               SliverToBoxAdapter(
                 child: SafeArea(
@@ -81,11 +91,17 @@ class _CapturesScreenState extends State<CapturesScreen> {
                         // Circular Refresh Button
                         Row(
                           children: [
-                            // Circular Search Button
                             GestureDetector(
-                              onTap: () {
+                              onTap: () async {
                                 HapticFeedback.lightImpact();
-                                setState(() {});
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Syncing captures with cloud...'),
+                                    duration: Duration(milliseconds: 1200),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                                await SyncService.instance.syncNow();
                               },
                               child: Container(
                                 width: 44,
@@ -364,7 +380,8 @@ class _CapturesScreenState extends State<CapturesScreen> {
                 ),
             ],
           ),
-        );
+        ),
+      );
       },
     );
   }

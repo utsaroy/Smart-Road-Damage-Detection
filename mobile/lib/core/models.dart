@@ -42,6 +42,7 @@ class DetectedHazard {
 
 /// Data models for the Smart Road System app.
 class DamageReport {
+  final String? userId;
   final String id;
   final String damageType;
   final String severity; // 'Critical', 'High', 'Medium', 'Low'
@@ -64,6 +65,7 @@ class DamageReport {
 
   const DamageReport({
     required this.id,
+    this.userId,
     required this.damageType,
     required this.severity,
     required this.latitude,
@@ -95,6 +97,7 @@ class DamageReport {
 
   DamageReport copyWith({
     String? id,
+    String? userId,
     String? damageType,
     String? severity,
     double? latitude,
@@ -116,6 +119,7 @@ class DamageReport {
   }) {
     return DamageReport(
       id: id ?? this.id,
+      userId: userId ?? this.userId,
       damageType: damageType ?? this.damageType,
       severity: severity ?? this.severity,
       latitude: latitude ?? this.latitude,
@@ -140,6 +144,8 @@ class DamageReport {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'userId': userId,
+      'user_id': userId,
       'damageType': damageType,
       'severity': severity,
       'latitude': latitude,
@@ -212,18 +218,26 @@ class DamageReport {
     }
 
     return DamageReport(
-      id: map['id'] as String,
-      damageType: map['damageType'] as String,
-      severity: map['severity'] as String,
+      id: map['id']?.toString() ?? '',
+      userId: map['userId'] as String? ?? map['user_id'] as String?,
+      damageType:
+          (map['damageType'] ?? map['damage_type'])?.toString() ?? 'Pothole',
+      severity: map['severity']?.toString() ?? 'Medium',
       latitude: (map['latitude'] as num).toDouble(),
       longitude: (map['longitude'] as num).toDouble(),
       address: map['address'] as String? ?? 'Unknown Location',
-      timestamp:
-          DateTime.tryParse(map['timestamp'] as String? ?? '') ??
+      timestamp: DateTime.tryParse(map['timestamp'] as String? ??
+              map['created_at'] as String? ??
+              '') ??
           DateTime.now(),
       status: map['status'] as String? ?? 'detected',
-      confidenceScore: (map['confidenceScore'] as num?)?.toDouble() ?? 0.0,
-      reportedBy: map['reportedBy'] as String? ?? 'You',
+      confidenceScore:
+          ((map['confidenceScore'] ?? map['confidence_score']) as num?)
+                  ?.toDouble() ??
+              0.0,
+      reportedBy: map['reportedBy'] as String? ??
+          map['reported_by'] as String? ??
+          'Community',
       damageAreaSqM: (map['damageAreaSqM'] as num?)?.toDouble(),
       notes: map['notes'] as String?,
       imagePath: map['imagePath'] as String?,

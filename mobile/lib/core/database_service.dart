@@ -24,8 +24,15 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: _onCreate,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN userId TEXT');
+          } catch (_) {}
+        }
+      },
     );
   }
 
@@ -34,6 +41,7 @@ class DatabaseService {
     await db.execute('''
       CREATE TABLE damage_reports (
         id TEXT PRIMARY KEY,
+        userId TEXT,
         damageType TEXT NOT NULL,
         severity TEXT NOT NULL,
         latitude REAL NOT NULL,

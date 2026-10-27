@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'database_service.dart';
 import 'models.dart';
+import 'auth_service.dart';
 
 /// Repository managing reports, alerts, user stats, and app settings.
 /// Uses in-memory state with ChangeNotifier for reactive UI updates across screens.
@@ -48,8 +49,29 @@ class ReportRepository extends ChangeNotifier {
   bool get autoGpsTagging => _autoGpsTagging;
   bool get highResCapture => _highResCapture;
 
-  List<DamageReport> get userCaptures =>
-      _reports.where((r) => r.reportedBy.toLowerCase() == 'you').toList();
+  List<DamageReport> get userCaptures {
+    final currentUserId = AuthService.instance.currentUser?.id;
+    final currentUserName =
+        AuthService.instance.displayName.trim().toLowerCase();
+    final currentUserEmail =
+        AuthService.instance.displayEmail.trim().toLowerCase();
+    return _reports.where((r) {
+      if (currentUserId != null && r.userId != null && r.userId!.isNotEmpty) {
+        return r.userId == currentUserId;
+      }
+      final repBy = r.reportedBy.trim().toLowerCase();
+      if (repBy == 'you') return true;
+      if (currentUserName.isNotEmpty &&
+          currentUserName != 'citizen' &&
+          repBy == currentUserName) {
+        return true;
+      }
+      if (currentUserEmail.isNotEmpty && repBy == currentUserEmail) {
+        return true;
+      }
+      return false;
+    }).toList();
+  }
 
   List<DamageReport> get detectedReports =>
       _reports.where((r) => r.status.toLowerCase() != 'pending').toList();
@@ -115,11 +137,29 @@ class ReportRepository extends ChangeNotifier {
     final items = <MapHazardItem>[];
     final seenReportIds = <String>{};
 
+    final currentUserId = AuthService.instance.currentUser?.id;
+    final currentUserName =
+        AuthService.instance.displayName.trim().toLowerCase();
+    final currentUserEmail =
+        AuthService.instance.displayEmail.trim().toLowerCase();
+
     // 1. Add all detected road damage reports
     for (final report in detectedReports) {
       seenReportIds.add(report.id);
       seenReportIds.add('HZD-${report.id}');
-      final isUser = report.imagePath != null || report.reportedBy.toLowerCase() == 'you';
+      bool isUser = false;
+      if (currentUserId != null &&
+          report.userId != null &&
+          report.userId!.isNotEmpty) {
+        isUser = report.userId == currentUserId;
+      } else {
+        final repBy = report.reportedBy.trim().toLowerCase();
+        isUser = repBy == 'you' ||
+            (currentUserName.isNotEmpty &&
+                currentUserName != 'citizen' &&
+                repBy == currentUserName) ||
+            (currentUserEmail.isNotEmpty && repBy == currentUserEmail);
+      }
       double dist = 0.0;
       if (userLocation != null) {
         dist = distanceBetween(

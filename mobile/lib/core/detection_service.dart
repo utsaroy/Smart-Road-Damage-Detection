@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'models.dart';
 import 'tflite_detector.dart';
 import 'location_service.dart';
+import 'auth_service.dart';
 
 class DetectionService {
   static final DetectionService instance = DetectionService._internal();
@@ -232,6 +233,7 @@ class DetectionService {
 
       report = DamageReport(
         id: reportId,
+        userId: AuthService.instance.currentUser?.id,
         damageType: damageTitle,
         severity: severity,
         latitude: loc.lat,
@@ -258,6 +260,7 @@ class DetectionService {
       // Model completed inference but found no damage: report clean road honestly
       report = DamageReport(
         id: reportId,
+        userId: AuthService.instance.currentUser?.id,
         damageType: 'No Damage Detected',
         severity: 'Low',
         latitude: loc.lat,

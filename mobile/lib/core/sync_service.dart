@@ -9,6 +9,7 @@ import 'supabase_config.dart';
 import 'auth_service.dart';
 import 'models.dart';
 import 'report_repository.dart';
+import 'location_service.dart';
 
 /// Two-way synchronization engine between on-device SQLite and Supabase cloud.
 /// Supports offline-first workflow: records and images captured without internet
@@ -22,10 +23,106 @@ class SyncService extends ChangeNotifier {
   String? _lastError;
   int _pendingUploads = 0;
 
+  RealtimeChannel? _realtimeChannel;
+  Timer? _periodicTimer;
+  LatLng? _lastSyncedLocation;
+
   bool get isSyncing => _isSyncing;
   DateTime? get lastSyncTime => _lastSyncTime;
   String? get lastError => _lastError;
   int get pendingUploads => _pendingUploads;
+
+  /// Start real-time WebSocket listening and periodic heartbeat synchronization
+  void startAutoSync() {
+    startRealtimeListener();
+    _startPeriodicTimer();
+  }
+
+  /// Stop timers and unsubscribe from realtime channel
+  void stopAutoSync() {
+    _periodicTimer?.cancel();
+    _periodicTimer = null;
+    _realtimeChannel?.unsubscribe();
+    _realtimeChannel = null;
+  }
+
+  void _startPeriodicTimer() {
+    _periodicTimer?.cancel();
+    _periodicTimer = Timer.periodic(const Duration(seconds: 40), (_) {
+      final loc = LocationService.instance.lastKnownLocation;
+      syncNow(userLocation: loc);
+    });
+  }
+
+  /// Called when device location updates. Triggers sync if moved >= 150m
+  void onLocationChanged(LatLng newLoc) {
+    if (_lastSyncedLocation == null) {
+      _lastSyncedLocation = newLoc;
+      syncNow(userLocation: newLoc);
+      return;
+    }
+
+    final distance = ReportRepository.distanceBetween(
+      _lastSyncedLocation!.latitude,
+      _lastSyncedLocation!.longitude,
+      newLoc.latitude,
+      newLoc.longitude,
+    );
+
+    if (distance >= 150) {
+      _lastSyncedLocation = newLoc;
+      syncNow(userLocation: newLoc);
+    }
+  }
+
+  /// Subscribes to Supabase Realtime broadcasts on damage_reports table
+  void startRealtimeListener() {
+    final client = SupabaseConfig.clientOrNull;
+    if (client == null) return;
+
+    _realtimeChannel?.unsubscribe();
+    _realtimeChannel = client
+        .channel('public:damage_reports')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'damage_reports',
+          callback: (payload) {
+            _handleRealtimePayload(payload);
+          },
+        )
+        .subscribe();
+    debugPrint('[SyncService] Supabase Realtime channel active for damage_reports');
+  }
+
+  Future<void> _handleRealtimePayload(PostgresChangePayload payload) async {
+    final eventType = payload.eventType;
+    final record = payload.newRecord;
+    if (record.isEmpty) return;
+
+    final id = record['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+
+    final repo = ReportRepository.instance;
+    final existingIndex = repo.reports.indexWhere((r) => r.id == id);
+    final report = _parseReportFromMap(record);
+
+    if (eventType == PostgresChangeEvent.insert) {
+      if (existingIndex == -1) {
+        await repo.addReport(report);
+        debugPrint(
+            '[SyncService] Realtime: New hazard received from another device -> $id (${report.damageType})');
+        notifyListeners();
+      }
+    } else if (eventType == PostgresChangeEvent.update) {
+      if (existingIndex != -1) {
+        await repo.updateReport(report);
+        debugPrint(
+            '[SyncService] Realtime: Hazard updated -> $id (status: ${report.status})');
+        notifyListeners();
+      }
+    }
+  }
 
   /// Count reports that have local file photos and have not yet been uploaded to cloud
   int checkPendingUploads() {
@@ -51,10 +148,10 @@ class SyncService extends ChangeNotifier {
       // 1. Upload local pending reports
       await _uploadPendingReports();
 
-      // 2. Fetch nearby hazards from cloud if user location is available
-      if (userLocation != null) {
-        await fetchNearbyHazards(userLocation, radiusMeters);
-      }
+      // 2. Fetch nearby hazards from cloud using provided or last known location
+      final targetLoc =
+          userLocation ?? LocationService.instance.lastKnownLocation;
+      await fetchNearbyHazards(targetLoc, radiusMeters);
 
       _lastSyncTime = DateTime.now();
       checkPendingUploads();
@@ -177,37 +274,20 @@ class SyncService extends ChangeNotifier {
         final id = map['id']?.toString() ?? '';
         if (id.isEmpty) continue;
 
-        // Check if report already exists locally
+        final report = _parseReportFromMap(map);
         final existingIndex = repo.reports.indexWhere((r) => r.id == id);
         if (existingIndex == -1) {
-          final detectionsList = (map['detections'] as List<dynamic>?)
-                  ?.map((d) => DetectedHazard.fromMap(
-                      Map<String, dynamic>.from(d as Map)))
-                  .toList() ??
-              const [];
-
-          final report = DamageReport(
-            id: id,
-            damageType: map['damage_type']?.toString() ?? 'Pothole',
-            severity: map['severity']?.toString() ?? 'Medium',
-            latitude: (map['latitude'] as num).toDouble(),
-            longitude: (map['longitude'] as num).toDouble(),
-            address: map['address']?.toString() ?? 'Reported Hazard',
-            timestamp: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
-                DateTime.now(),
-            status: map['status']?.toString() ?? 'detected',
-            confidenceScore:
-                (map['confidence_score'] as num?)?.toDouble() ?? 0.85,
-            reportedBy: map['reported_by']?.toString() ?? 'Community',
-            damageAreaSqM: (map['damage_area_sq_m'] as num?)?.toDouble(),
-            crackWidthMm: (map['crack_width_mm'] as num?)?.toDouble(),
-            estimatedDepthCm: (map['estimated_depth_cm'] as num?)?.toDouble(),
-            imagePath: map['image_url']?.toString(),
-            detections: detectionsList,
-          );
-
           await repo.addReport(report);
           newCount++;
+        } else {
+          final existing = repo.reports[existingIndex];
+          if (existing.status != report.status ||
+              (existing.imagePath == null && report.imagePath != null)) {
+            await repo.updateReport(existing.copyWith(
+              status: report.status,
+              imagePath: report.imagePath ?? existing.imagePath,
+            ));
+          }
         }
       }
 
@@ -216,6 +296,35 @@ class SyncService extends ChangeNotifier {
       debugPrint('[SyncService] Fetch nearby error: $e');
       return 0;
     }
+  }
+
+  DamageReport _parseReportFromMap(Map<String, dynamic> map) {
+    final detectionsList = (map['detections'] as List<dynamic>?)
+            ?.map((d) => DetectedHazard.fromMap(
+                Map<String, dynamic>.from(d as Map)))
+            .toList() ??
+        const [];
+
+    return DamageReport(
+      id: map['id']?.toString() ?? '',
+      userId: map['user_id']?.toString(),
+      damageType: map['damage_type']?.toString() ?? 'Pothole',
+      severity: map['severity']?.toString() ?? 'Medium',
+      latitude: (map['latitude'] as num).toDouble(),
+      longitude: (map['longitude'] as num).toDouble(),
+      address: map['address']?.toString() ?? 'Reported Hazard',
+      timestamp: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
+          DateTime.now(),
+      status: map['status']?.toString() ?? 'detected',
+      confidenceScore:
+          (map['confidence_score'] as num?)?.toDouble() ?? 0.85,
+      reportedBy: map['reported_by']?.toString() ?? 'Community',
+      damageAreaSqM: (map['damage_area_sq_m'] as num?)?.toDouble(),
+      crackWidthMm: (map['crack_width_mm'] as num?)?.toDouble(),
+      estimatedDepthCm: (map['estimated_depth_cm'] as num?)?.toDouble(),
+      imagePath: map['image_url']?.toString(),
+      detections: detectionsList,
+    );
   }
 
   /// Compress camera image to max 1280px and JPEG quality 80 for fast cloud storage

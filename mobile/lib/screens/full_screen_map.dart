@@ -360,8 +360,8 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8.5,
+                              horizontal: 10,
+                              vertical: 7,
                             ),
                             decoration: BoxDecoration(
                               color: Colors.white,
@@ -377,8 +377,8 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                             child: Row(
                               children: [
                                 Container(
-                                  width: 32,
-                                  height: 32,
+                                  width: 28,
+                                  height: 28,
                                   decoration: BoxDecoration(
                                     color: hasHazardInRadius
                                         ? alertSeverityColor.withValues(alpha: 0.14)
@@ -390,14 +390,14 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                                       hasHazardInRadius
                                           ? Icons.warning_amber_rounded
                                           : Icons.radar_rounded,
-                                      size: 18,
+                                      size: 16,
                                       color: hasHazardInRadius
                                           ? alertSeverityColor
                                           : AppTheme.accentAmber,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 8),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -413,7 +413,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                                           color: hasHazardInRadius
                                               ? alertSeverityColor
                                               : AppTheme.textPrimary,
-                                          fontSize: 13.5,
+                                          fontSize: 13,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: -0.3,
                                         ),
@@ -428,7 +428,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                                           color: hasHazardInRadius
                                               ? AppTheme.textPrimary.withValues(alpha: 0.8)
                                               : AppTheme.textSecondary,
-                                          fontSize: 11,
+                                          fontSize: 10.5,
                                           fontWeight: hasHazardInRadius
                                               ? FontWeight.w600
                                               : FontWeight.w500,
@@ -442,8 +442,8 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                                 const SizedBox(width: 6),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
+                                    horizontal: 6,
+                                    vertical: 3.5,
                                   ),
                                   decoration: BoxDecoration(
                                     color: AppTheme.chipBackground,
@@ -458,15 +458,15 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                                     children: [
                                       const Icon(
                                         Icons.navigation_rounded,
-                                        size: 11,
+                                        size: 10,
                                         color: Colors.blueAccent,
                                       ),
-                                      const SizedBox(width: 4),
+                                      const SizedBox(width: 3),
                                       Text(
                                         '${_currentCompassHeading.toInt()}° ${_getHeadingCardinal(_currentCompassHeading)}',
                                         style: const TextStyle(
                                           color: AppTheme.textPrimary,
-                                          fontSize: 11,
+                                          fontSize: 10,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -766,27 +766,42 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (item.isUserCapture) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.obsidianBlack,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Text(
-                              'YOU',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w800,
-                              ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: item.isUserCapture
+                                ? AppTheme.obsidianBlack
+                                : AppTheme.chipBackground,
+                            borderRadius: BorderRadius.circular(6),
+                            border: item.isUserCapture
+                                ? null
+                                : Border.all(
+                                    color: AppTheme.borderMedium,
+                                    width: 0.8,
+                                  ),
+                          ),
+                          child: Text(
+                            item.isUserCapture
+                                ? 'YOU'
+                                : ((item.sourceReport?.reportedBy != null &&
+                                        item.sourceReport!.reportedBy.trim().isNotEmpty &&
+                                        item.sourceReport!.reportedBy.trim().toLowerCase() != 'you')
+                                    ? item.sourceReport!.reportedBy.trim().toUpperCase()
+                                    : 'COMMUNITY'),
+                            style: TextStyle(
+                              color: item.isUserCapture
+                                  ? Colors.white
+                                  : AppTheme.textSecondary,
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.3,
                             ),
                           ),
-                        ],
+                        ),
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -822,63 +837,75 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
           const SizedBox(height: 12),
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: severityColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: severityColor.withValues(alpha: 0.25),
-                    width: 0.8,
-                  ),
-                ),
-                child: Text(
-                  item.severity.toUpperCase(),
-                  style: TextStyle(
-                    color: severityColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.3,
-                  ),
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: severityColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: severityColor.withValues(alpha: 0.25),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        item.severity.toUpperCase(),
+                        style: TextStyle(
+                          color: severityColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: damageColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        item.damageType,
+                        style: TextStyle(
+                          color: damageColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (item.confidence > 0)
+                      Text(
+                        '${(item.confidence * 100).toInt()}% Conf',
+                        style: const TextStyle(
+                          color: AppTheme.textMuted,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: damageColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  item.damageType,
-                  style: TextStyle(
-                    color: damageColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (item.confidence > 0) ...[
-                const SizedBox(width: 8),
-                Text(
-                  '${(item.confidence * 100).toInt()}% Conf',
-                  style: const TextStyle(
-                    color: AppTheme.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-              const Spacer(),
               Text(
                 distanceM > 0
                     ? (distanceM >= 1000
-                        ? '${(distanceM / 1000).toStringAsFixed(1)}km away'
+                        ? '${(distanceM / 1000).toStringAsFixed(1)}km'
                         : '${distanceM.toInt()}m away')
                     : 'Nearby',
                 style: TextStyle(
                   color: severityColor,
-                  fontSize: 14,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w800,
                 ),
               ),

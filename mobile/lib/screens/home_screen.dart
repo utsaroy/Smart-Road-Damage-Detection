@@ -60,6 +60,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     _initCompass();
     _initUserLocation();
+    SyncService.instance.startAutoSync();
   }
 
   Future<void> _checkNotificationPermission() async {
@@ -116,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen>
           });
           CompassService.instance.updateFromGpsCourse(pos.heading, pos.speed);
           _checkProximityHazards(newLoc, ReportRepository.instance);
+          SyncService.instance.onLocationChanged(newLoc);
         }
       });
     } catch (e) {
@@ -249,9 +251,18 @@ class _HomeScreenState extends State<HomeScreen>
 
         return Scaffold(
           backgroundColor: AppTheme.background,
-          body: CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
+          body: RefreshIndicator(
+            color: AppTheme.accentCyan,
+            backgroundColor: Colors.white,
+            onRefresh: () async {
+              HapticFeedback.lightImpact();
+              await SyncService.instance.syncNow(userLocation: _userLocation);
+            },
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: [
               // Top Header with Date, Title, Search and Profile
               SliverToBoxAdapter(
                 child: SafeArea(
@@ -279,11 +290,19 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                         Row(
                           children: [
-                            // Circular Search Button
+                            // Circular Refresh Button
                             GestureDetector(
-                              onTap: () {
+                              onTap: () async {
                                 HapticFeedback.lightImpact();
-                                setState(() {});
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Syncing road hazards with cloud...'),
+                                    duration: Duration(milliseconds: 1200),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                                await SyncService.instance
+                                    .syncNow(userLocation: _userLocation);
                               },
                               child: Container(
                                 width: 44,
@@ -451,7 +470,8 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ],
           ),
-        );
+        ),
+      );
       },
     );
   }

@@ -34,6 +34,7 @@ void main() {
             label: 'Pothole',
           ),
         ],
+        userId: 'user-uuid-456',
         imageWidth: 640,
         imageHeight: 640,
       );
@@ -41,6 +42,7 @@ void main() {
       final dbMap = report.toDatabaseMap();
 
       expect(dbMap['id'], 'test-123');
+      expect(dbMap['userId'], 'user-uuid-456');
       expect(dbMap['damageType'], 'Pothole Cluster (2 Defects)');
       expect(dbMap['severity'], 'Critical');
       expect(dbMap['detections'], isA<String>()); // Serialized as JSON string in DB
@@ -49,6 +51,7 @@ void main() {
       final restored = DamageReport.fromMap(dbMap);
 
       expect(restored.id, 'test-123');
+      expect(restored.userId, 'user-uuid-456');
       expect(restored.damageType, 'Pothole Cluster (2 Defects)');
       expect(restored.severity, 'Critical');
       expect(restored.latitude, 23.8103);
@@ -57,6 +60,27 @@ void main() {
       expect(restored.detections[0].label, 'Pothole');
       expect(restored.detections[0].confidence, 0.95);
       expect(restored.detections[1].confidence, 0.88);
+    });
+
+    test('DamageReport parses snake_case cloud fields correctly', () {
+      final cloudMap = {
+        'id': 'cloud-99',
+        'user_id': 'other-device-user-789',
+        'damage_type': 'Longitudinal Crack',
+        'severity': 'Medium',
+        'latitude': 23.75,
+        'longitude': 90.38,
+        'address': 'Dhanmondi, Dhaka',
+        'created_at': DateTime.now().toIso8601String(),
+        'status': 'detected',
+        'confidence_score': 0.87,
+        'reported_by': 'Rahim',
+      };
+
+      final parsed = DamageReport.fromMap(cloudMap);
+      expect(parsed.id, 'cloud-99');
+      expect(parsed.userId, 'other-device-user-789');
+      expect(parsed.reportedBy, 'Rahim');
     });
 
     test('HazardAlert toMap and fromMap round-trip', () {
