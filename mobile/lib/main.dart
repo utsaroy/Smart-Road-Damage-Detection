@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -11,6 +10,7 @@ import 'core/location_service.dart';
 import 'core/supabase_config.dart';
 import 'core/auth_service.dart';
 import 'core/sync_service.dart';
+import 'core/locale_service.dart';
 import 'screens/auth_gate.dart';
 import 'screens/home_screen.dart';
 import 'screens/captures_screen.dart';
@@ -36,6 +36,8 @@ void main() async {
 
   // Hydrate local repository from SQLite database
   await ReportRepository.instance.init();
+  // Initialize Language Localization
+  await LocaleService.instance.init();
   // Hydrate last known GPS position to eliminate initial Dhaka jump
   await LocationService.instance.init();
 
@@ -50,13 +52,17 @@ class SmartRoadApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Smart Road',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme.copyWith(
-        textTheme: GoogleFonts.interTextTheme(AppTheme.lightTheme.textTheme),
-      ),
-      home: const AuthGate(),
+    return ListenableBuilder(
+      listenable: LocaleService.instance,
+      builder: (context, _) {
+        final isBangla = LocaleService.instance.isBangla;
+        return MaterialApp(
+          title: LocaleService.instance.appName,
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.getTheme(isBangla: isBangla),
+          home: const AuthGate(),
+        );
+      },
     );
   }
 }
@@ -84,134 +90,149 @@ class _MainShellState extends State<MainShell> {
           padding: const EdgeInsets.only(bottom: 8),
           child: Center(
             heightFactor: 1.0,
-            child: Container(
-              height: 68,
-              margin: const EdgeInsets.symmetric(horizontal: 36),
-              padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.94),
-                borderRadius: BorderRadius.circular(38),
-                border: Border.all(
-                  color: const Color.fromARGB(255, 230, 230, 230),
-                  width: 1,
-                ),
-                boxShadow: AppTheme.frostedDockShadow,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Left Tab: "Home"
-                  Expanded(
-                    child: _buildDockTab(
-                      index: 0,
-                      label: 'Home',
-                      icon: Icons.home_outlined,
-                      activeIcon: Icons.home_rounded,
-                      activeGradient: AppTheme.jellyBlue,
+            child: ListenableBuilder(
+              listenable: LocaleService.instance,
+              builder: (context, _) {
+                final locale = LocaleService.instance;
+                return Container(
+                  height: 68,
+                  margin: const EdgeInsets.symmetric(horizontal: 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(38),
+                    border: Border.all(
+                      color: const Color.fromARGB(255, 230, 230, 230),
+                      width: 1,
                     ),
+                    boxShadow: AppTheme.frostedDockShadow,
                   ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      // Left Tab: "Home"
+                      Expanded(
+                        child: _buildDockTab(
+                          index: 0,
+                          label: locale.t('nav_home'),
+                          icon: Icons.home_outlined,
+                          activeIcon: Icons.home_rounded,
+                          activeGradient: AppTheme.jellyBlue,
+                        ),
+                      ),
 
-                  // Center Action: Elevated Pitch Black Circular '+' Button
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: GestureDetector(
-                      onTap: () async {
-                        HapticFeedback.mediumImpact();
-                        final dynamic res = await Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const CameraCaptureScreen(),
-                          ),
-                        );
-
-                        if (res != null && mounted) {
-                          DetectionResult? result;
-                          if (res is DetectionResult) {
-                            result = res;
-                          }
-
-                          if (!context.mounted) return;
-
-                          if (result != null) {
-                            // Switch to Saved (Captures) tab so user sees their new capture immediately
-                            setState(() => _currentIndex = 1);
-
-                            final isNoDamage =
-                                result.report.damageType.toLowerCase() ==
-                                    'no damage detected' ||
-                                result.report.damageType.toLowerCase() ==
-                                    'clear road';
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Row(
-                                  children: [
-                                    Icon(
-                                      isNoDamage
-                                          ? Icons.check_circle_outline
-                                          : Icons.warning_amber_rounded,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        isNoDamage
-                                            ? 'Scan complete: No road damage detected'
-                                            : 'Detected ${result.report.damageType} (${(result.report.confidenceScore * 100).toInt()}% confidence)!',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                backgroundColor: isNoDamage
-                                    ? AppTheme.severityLow
-                                    : AppTheme.severityHigh,
-                                behavior: SnackBarBehavior.floating,
-                                duration: const Duration(seconds: 4),
+                      // Center Action: Elevated Pitch Black Circular '+' Button
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: GestureDetector(
+                          onTap: () async {
+                            HapticFeedback.mediumImpact();
+                            final dynamic res = await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const CameraCaptureScreen(),
                               ),
                             );
-                          }
-                        }
-                      },
-                      child: Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: AppTheme.obsidianBlack,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.28),
-                              blurRadius: 14,
-                              offset: const Offset(0, 5),
+
+                            if (res != null && mounted) {
+                              DetectionResult? result;
+                              if (res is DetectionResult) {
+                                result = res;
+                              }
+
+                              if (!context.mounted) return;
+
+                              if (result != null) {
+                                // Switch to Saved (Captures) tab so user sees their new capture immediately
+                                setState(() => _currentIndex = 1);
+
+                                final isNoDamage =
+                                    result.report.damageType.toLowerCase() ==
+                                        'no damage detected' ||
+                                    result.report.damageType.toLowerCase() ==
+                                        'clear road';
+
+                                final damageDesc = locale
+                                    .translateDamageType(result.report.damageType);
+                                final confStr = locale.toBengaliDigits(
+                                    (result.report.confidenceScore * 100).toInt());
+
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Row(
+                                      children: [
+                                        Icon(
+                                          isNoDamage
+                                              ? Icons.check_circle_outline
+                                              : Icons.warning_amber_rounded,
+                                          color: Colors.white,
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            isNoDamage
+                                                ? (locale.isBangla
+                                                    ? 'স্ক্যান সম্পন্ন: কোনো রাস্তার ক্ষতি পাওয়া যায়নি'
+                                                    : 'Scan complete: No road damage detected')
+                                                : (locale.isBangla
+                                                    ? 'সনাক্ত হয়েছে: $damageDesc ($confStr% নিশ্চয়তা)!'
+                                                    : 'Detected ${result.report.damageType} (${(result.report.confidenceScore * 100).toInt()}% confidence)!'),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    backgroundColor: isNoDamage
+                                        ? AppTheme.severityLow
+                                        : AppTheme.severityHigh,
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(seconds: 4),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                          child: Container(
+                            width: 52,
+                            height: 52,
+                            decoration: BoxDecoration(
+                              color: AppTheme.obsidianBlack,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.28),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.add_rounded,
-                            color: Colors.white,
-                            size: 28,
+                            child: const Center(
+                              child: Icon(
+                                Icons.add_rounded,
+                                color: Colors.white,
+                                size: 28,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
 
-                  // Right Tab: "Saved" (Captures)
-                  Expanded(
-                    child: _buildDockTab(
-                      index: 1,
-                      label: 'Saved',
-                      icon: Icons.history,
-                      activeIcon: Icons.history,
-                      activeGradient: AppTheme.jellyBlue,
-                    ),
+                      // Right Tab: "Saved" (Captures)
+                      Expanded(
+                        child: _buildDockTab(
+                          index: 1,
+                          label: locale.t('nav_saved'),
+                          icon: Icons.history,
+                          activeIcon: Icons.history,
+                          activeGradient: AppTheme.jellyBlue,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ),

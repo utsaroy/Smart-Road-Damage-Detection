@@ -15,6 +15,7 @@ import '../core/location_service.dart';
 import '../core/compass_service.dart';
 import '../core/alert_service.dart';
 import '../core/sync_service.dart';
+import '../core/locale_service.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/heading_cone_painter.dart';
 import '../widgets/report_image.dart';
@@ -220,7 +221,7 @@ class _HomeScreenState extends State<HomeScreen>
     final repo = ReportRepository.instance;
 
     return ListenableBuilder(
-      listenable: repo,
+      listenable: Listenable.merge([repo, LocaleService.instance]),
       builder: (context, _) {
         final effectiveLocation = _userLocation;
         final nearbyHazards = repo.getNearbyHazards(effectiveLocation);
@@ -273,13 +274,13 @@ class _HomeScreenState extends State<HomeScreen>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Column(
+                        Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            SizedBox(height: 3),
+                            const SizedBox(height: 3),
                             Text(
-                              'Smart Road',
-                              style: TextStyle(
+                              LocaleService.instance.appName,
+                              style: const TextStyle(
                                 fontSize: 32,
                                 fontWeight: FontWeight.w900,
                                 color: AppTheme.textPrimary,
@@ -290,19 +291,24 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                         Row(
                           children: [
-                            // Circular Refresh Button
+                            // Language Toggle Button (Switches between English and বাংলা)
                             GestureDetector(
                               onTap: () async {
-                                HapticFeedback.lightImpact();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Syncing road hazards with cloud...'),
-                                    duration: Duration(milliseconds: 1200),
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
-                                await SyncService.instance
-                                    .syncNow(userLocation: _userLocation);
+                                HapticFeedback.selectionClick();
+                                await LocaleService.instance.toggleLanguage();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        LocaleService.instance.isBangla
+                                            ? 'ভাষা পরিবর্তন করা হয়েছে: বাংলা'
+                                            : 'Language switched to English',
+                                      ),
+                                      duration: const Duration(milliseconds: 1400),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
                               },
                               child: Container(
                                 width: 44,
@@ -311,16 +317,24 @@ class _HomeScreenState extends State<HomeScreen>
                                   shape: BoxShape.circle,
                                   color: Colors.white,
                                   border: Border.all(
-                                    color: AppTheme.borderLight,
-                                    width: 1.2,
+                                    color: LocaleService.instance.isBangla
+                                        ? AppTheme.jellyPurpleColor
+                                        : AppTheme.borderLight,
+                                    width: LocaleService.instance.isBangla ? 1.6 : 1.2,
                                   ),
                                   boxShadow: AppTheme.cardShadow,
                                 ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.refresh_rounded,
-                                    size: 20,
-                                    color: AppTheme.textPrimary,
+                                child: Center(
+                                  child: Text(
+                                    LocaleService.instance.isBangla ? 'EN' : 'বাং',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: LocaleService.instance.isBangla
+                                          ? AppTheme.jellyPurpleColor
+                                          : AppTheme.textPrimary,
+                                      letterSpacing: -0.2,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -375,11 +389,7 @@ class _HomeScreenState extends State<HomeScreen>
 
                       // Live Map Preview Card
                       _buildMapPreviewCard(repo, mapHazards, userCaptureCount),
-                      const SizedBox(height: 14),
-
-                      // Radar radius control
-                      _buildRadiusControl(repo),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 20),
 
                       // "Nearby Hazards" Section Header
                       Row(
@@ -387,9 +397,9 @@ class _HomeScreenState extends State<HomeScreen>
                         children: [
                           Row(
                             children: [
-                              const Text(
-                                'Nearby Hazards',
-                                style: TextStyle(
+                              Text(
+                                LocaleService.instance.t('nearby_hazards'),
+                                style: const TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w800,
                                   color: AppTheme.textPrimary,
@@ -409,7 +419,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  '${displayedHazards.length}',
+                                  LocaleService.instance.toBengaliDigits(displayedHazards.length),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
@@ -424,9 +434,9 @@ class _HomeScreenState extends State<HomeScreen>
                               HapticFeedback.selectionClick();
                               _openFullScreenMap();
                             },
-                            child: const Text(
-                              'View on map',
-                              style: TextStyle(
+                            child: Text(
+                              LocaleService.instance.isBangla ? 'মানচিত্রে দেখুন' : 'View on map',
+                              style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: AppTheme.textSecondary,
@@ -443,10 +453,10 @@ class _HomeScreenState extends State<HomeScreen>
                         physics: const BouncingScrollPhysics(),
                         child: Row(
                           children: [
-                            _buildPillChip('All', 'All Hazards'),
-                            _buildPillChip('Potholes', 'Potholes'),
-                            _buildPillChip('Cracks', 'Cracks'),
-                            _buildPillChip('Critical', 'High Risk'),
+                            _buildPillChip('All', LocaleService.instance.t('filter_all')),
+                            _buildPillChip('Potholes', LocaleService.instance.t('filter_pothole')),
+                            _buildPillChip('Cracks', LocaleService.instance.t('filter_crack')),
+                            _buildPillChip('Critical', LocaleService.instance.t('filter_critical')),
                           ],
                         ),
                       ),
@@ -902,94 +912,6 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildRadiusControl(ReportRepository repo) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.cardLight,
-        borderRadius: BorderRadius.circular(25),
-        border: Border.all(color: AppTheme.borderMedium, width: 1.2),
-        boxShadow: AppTheme.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Hazard Alert Radius',
-                  style: TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.aiLavender.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  '${repo.alertRadius.toInt()}m',
-                  style: const TextStyle(
-                    color: AppTheme.aiLavender,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderThemeData(
-              activeTrackColor: AppTheme.obsidianBlack,
-              inactiveTrackColor: AppTheme.borderMedium,
-              thumbColor: AppTheme.obsidianBlack,
-              overlayColor: AppTheme.obsidianBlack.withValues(alpha: 0.1),
-              trackHeight: 4,
-            ),
-            child: Slider(
-              value: repo.alertRadius.clamp(10.0, 500.0),
-              min: 10,
-              max: 500,
-              divisions: 49,
-              onChanged: (value) {
-                repo.setAlertRadius(value, persistImmediately: false);
-              },
-              onChangeEnd: (value) {
-                repo.setAlertRadius(value, persistImmediately: true);
-                _checkProximityHazards(_userLocation, repo);
-              },
-            ),
-          ),
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  '10m (Near)',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 10),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Flexible(
-                child: Text(
-                  '500m (Far)',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 10),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildHazardCard(MapHazardItem hazard) {
     final severityColor = AppTheme.getSeverityColor(hazard.severity);
     final hasImage = hazard.imagePath != null &&
@@ -997,9 +919,6 @@ class _HomeScreenState extends State<HomeScreen>
         (hazard.imagePath!.startsWith('http') ||
             File(hazard.imagePath!).existsSync());
     final timeStr = _formatTimeAgo(hazard.timestamp);
-    final distStr = hazard.distanceMeters < 1000
-        ? '${hazard.distanceMeters.toInt()}m'
-        : '${(hazard.distanceMeters / 1000).toStringAsFixed(1)}km';
 
     return GestureDetector(
       onTap: () => _showHazardDetailDialog(hazard),
@@ -1070,8 +989,8 @@ class _HomeScreenState extends State<HomeScreen>
                       Expanded(
                         child: Text(
                           hazard.title.isNotEmpty
-                              ? hazard.title
-                              : hazard.damageType,
+                              ? LocaleService.instance.translateDamageType(hazard.title)
+                              : LocaleService.instance.translateDamageType(hazard.damageType),
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 14.5,
@@ -1105,7 +1024,7 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        hazard.severity,
+                        LocaleService.instance.translateSeverity(hazard.severity),
                         style: TextStyle(
                           color: severityColor,
                           fontSize: 11,
@@ -1123,7 +1042,7 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        '$distStr away',
+                        LocaleService.instance.formatDistance(hazard.distanceMeters),
                         style: const TextStyle(
                           color: AppTheme.textMuted,
                           fontSize: 11,
@@ -1165,9 +1084,11 @@ class _HomeScreenState extends State<HomeScreen>
             color: AppTheme.severityLow.withValues(alpha: 0.85),
           ),
           const SizedBox(height: 10),
-          const Text(
-            'Road Clear in Radius',
-            style: TextStyle(
+          Text(
+            LocaleService.instance.isBangla
+                ? 'রাস্তা ঝুঁকিমুক্ত'
+                : 'Road Clear in Radius',
+            style: const TextStyle(
               color: AppTheme.textPrimary,
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -1175,7 +1096,9 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           const SizedBox(height: 4),
           Text(
-            'No active hazards within ${repo.alertRadius.toInt()}m. Expand radius or take a camera capture to scan the road.',
+            LocaleService.instance.isBangla
+                ? '${LocaleService.instance.toBengaliDigits(repo.alertRadius.toInt())} মিটারের মধ্যে কোনো ঝুঁকি নেই। নিরাপদ থাকুন!'
+                : 'No active hazards within ${repo.alertRadius.toInt()}m. Expand radius or take a camera capture to scan the road.',
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: AppTheme.textSecondary,
@@ -1340,7 +1263,9 @@ class _HomeScreenState extends State<HomeScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          hazard.title,
+                          hazard.title.isNotEmpty
+                              ? LocaleService.instance.translateDamageType(hazard.title)
+                              : LocaleService.instance.translateDamageType(hazard.damageType),
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 16,
@@ -1350,7 +1275,7 @@ class _HomeScreenState extends State<HomeScreen>
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          '${hazard.distanceMeters < 1000 ? '${hazard.distanceMeters.toInt()}m' : '${(hazard.distanceMeters / 1000).toStringAsFixed(1)}km'} away • ${hazard.severity} Severity',
+                          '${LocaleService.instance.formatDistance(hazard.distanceMeters)} • ${LocaleService.instance.translateSeverity(hazard.severity)}',
                           style: TextStyle(
                             color: severityColor,
                             fontSize: 11,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 /// Centralized theme configuration for the Smart Road System app.
 /// Soft Claymorphism & Frosted Jelly 3D design inspired by VisionOS and tactile Apple Clay UI.
@@ -63,6 +64,7 @@ class AppTheme {
   static const Color danger = jellyPinkColor;
   static const Color accentCyan = jellyBlueColor;
   static const Color electricViolet = jellyPurpleColor;
+  static const Color accentIndigo = Color(0xFF6366F1);
 
   // Backward-compatibility aliases for existing widgets
   static const Color primaryDark = background;
@@ -208,6 +210,15 @@ class AppTheme {
 
   // Fallback to lightTheme for full-switch
   static ThemeData get darkTheme => lightTheme;
+
+  /// Dynamic typography theme switching between Inter (English) and Tiro Bangla (Bangla)
+  static ThemeData getTheme({bool isBangla = false}) {
+    final base = lightTheme;
+    final textTheme = isBangla
+        ? GoogleFonts.tiroBanglaTextTheme(base.textTheme)
+        : GoogleFonts.interTextTheme(base.textTheme);
+    return base.copyWith(textTheme: textTheme);
+  }
 
   // Severity helpers
   static Color getSeverityColor(String severity) {

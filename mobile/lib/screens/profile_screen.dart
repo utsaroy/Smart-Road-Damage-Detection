@@ -12,6 +12,7 @@ import '../core/auth_service.dart';
 import '../core/sync_service.dart';
 import '../core/location_service.dart';
 import '../core/report_sync_service.dart';
+import '../core/locale_service.dart';
 import '../widgets/section_header.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/report_image.dart';
@@ -21,13 +22,24 @@ import '../widgets/report_image.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
-  String _formatTimeAgo(DateTime dt) {
+  String _formatTimeAgo(DateTime dt, [LocaleService? loc]) {
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    if (diff.inDays == 1) return 'Yesterday';
-    return '${diff.inDays}d ago';
+    final l = loc ?? LocaleService.instance;
+    if (diff.inSeconds < 60) return l.isBangla ? 'এইমাত্র' : 'Just now';
+    if (diff.inMinutes < 60) {
+      return l.isBangla
+          ? '${l.toBengaliDigits(diff.inMinutes)} মি. আগে'
+          : '${diff.inMinutes}m ago';
+    }
+    if (diff.inHours < 24) {
+      return l.isBangla
+          ? '${l.toBengaliDigits(diff.inHours)} ঘ. আগে'
+          : '${diff.inHours}h ago';
+    }
+    if (diff.inDays == 1) return l.isBangla ? 'গতকাল' : 'Yesterday';
+    return l.isBangla
+        ? '${l.toBengaliDigits(diff.inDays)} দিন আগে'
+        : '${diff.inDays}d ago';
   }
 
   @override
@@ -35,7 +47,7 @@ class ProfileScreen extends StatelessWidget {
     final repo = ReportRepository.instance;
 
     return ListenableBuilder(
-      listenable: repo,
+      listenable: Listenable.merge([repo, LocaleService.instance]),
       builder: (context, _) {
         final stats = repo.stats;
 
@@ -54,68 +66,77 @@ class ProfileScreen extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Row(
-                          children: [
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                Navigator.of(context).pop();
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white,
-                                  border: Border.all(
-                                    color: AppTheme.borderLight,
-                                    width: 1.2,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  Navigator.of(context).pop();
+                                },
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Colors.white,
+                                    border: Border.all(
+                                      color: AppTheme.borderLight,
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: AppTheme.cardShadow,
                                   ),
-                                  boxShadow: AppTheme.cardShadow,
-                                ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.arrow_back_rounded,
-                                    size: 20,
-                                    color: AppTheme.textPrimary,
+                                  child: const Center(
+                                    child: Icon(
+                                      Icons.arrow_back_rounded,
+                                      size: 20,
+                                      color: AppTheme.textPrimary,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 14),
-                            const Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Profile',
-                                  style: TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w900,
-                                    color: AppTheme.textPrimary,
-                                    letterSpacing: -0.7,
+                              const SizedBox(width: 14),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    LocaleService.instance.isBangla
+                                        ? 'প্রোফাইল'
+                                        : 'Profile',
+                                    style: TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.textPrimary,
+                                      letterSpacing: -0.7,
+                                    ),
                                   ),
-                                ),
-                                SizedBox(height: 2),
-                                Text(
-                                  'Activity & System Settings',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppTheme.textSecondary,
+                                  SizedBox(height: 2),
+                                  Text(
+                                    LocaleService.instance.isBangla
+                                        ? 'অ্যাক্টিভিটি ও সিস্টেম সেটিংস'
+                                        : 'Activity & System Settings',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppTheme.textSecondary,
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         // Share profile button
                         GestureDetector(
                           onTap: () {
                             HapticFeedback.lightImpact();
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
+                              SnackBar(
                                 content: Text(
-                                  'Profile link copied to clipboard',
+                                  LocaleService.instance.isBangla
+                                      ? 'প্রোফাইল লিঙ্ক ক্লিপবোর্ডে কপি করা হয়েছে'
+                                      : 'Profile link copied to clipboard',
                                 ),
                                 behavior: SnackBarBehavior.floating,
                               ),
@@ -159,8 +180,10 @@ class ProfileScreen extends StatelessWidget {
                       const SizedBox(height: 22),
 
                       // 1. Activity Overview Section
-                      const SectionHeader(
-                        title: 'Activity Overview',
+                      SectionHeader(
+                        title: LocaleService.instance.isBangla
+                            ? 'অ্যাক্টিভিটি বিবরণী'
+                            : 'Activity Overview',
                         icon: Icons.insights_rounded,
                         iconColor: AppTheme.accentAmber,
                       ),
@@ -169,8 +192,10 @@ class ProfileScreen extends StatelessWidget {
                       const SizedBox(height: 24),
 
                       // 2. Damage Analytics Section
-                      const SectionHeader(
-                        title: 'Damage Analytics',
+                      SectionHeader(
+                        title: LocaleService.instance.isBangla
+                            ? 'ক্ষতি বিশ্লেষণ'
+                            : 'Damage Analytics',
                         icon: Icons.analytics_rounded,
                         iconColor: AppTheme.accentOrange,
                       ),
@@ -185,8 +210,10 @@ class ProfileScreen extends StatelessWidget {
                       const SizedBox(height: 24),
 
                       // 3. Recent Activity Section
-                      const SectionHeader(
-                        title: 'Recent Activity',
+                      SectionHeader(
+                        title: LocaleService.instance.isBangla
+                            ? 'সাম্প্রতিক কার্যক্রম'
+                            : 'Recent Activity',
                         icon: Icons.history_rounded,
                         iconColor: AppTheme.aiLavender,
                       ),
@@ -204,9 +231,33 @@ class ProfileScreen extends StatelessWidget {
                             ),
                       const SizedBox(height: 24),
 
+                      // Language Settings Section
+                      ListenableBuilder(
+                        listenable: LocaleService.instance,
+                        builder: (context, _) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SectionHeader(
+                                title: LocaleService.instance.t(
+                                  'language_setting',
+                                ),
+                                icon: Icons.language_rounded,
+                                iconColor: AppTheme.jellyPurpleColor,
+                              ),
+                              const SizedBox(height: 12),
+                              _buildLanguageSection(context),
+                              const SizedBox(height: 20),
+                            ],
+                          );
+                        },
+                      ),
+
                       // 4. Settings & Options Section
-                      const SectionHeader(
-                        title: 'Hazard & Alert Settings',
+                      SectionHeader(
+                        title: LocaleService.instance.isBangla
+                            ? 'বিপদ ও সতর্কতা সেটিংস'
+                            : 'Hazard & Alert Settings',
                         icon: Icons.radar_rounded,
                         iconColor: AppTheme.accentAmber,
                       ),
@@ -214,8 +265,10 @@ class ProfileScreen extends StatelessWidget {
                       _buildAlertSettingsSection(repo, context),
                       const SizedBox(height: 20),
 
-                      const SectionHeader(
-                        title: 'Capture & Model Options',
+                      SectionHeader(
+                        title: LocaleService.instance.isBangla
+                            ? 'ক্যাপচার ও মডেল অপশন'
+                            : 'Capture & Model Options',
                         icon: Icons.camera_alt_outlined,
                         iconColor: AppTheme.accentOrange,
                       ),
@@ -223,8 +276,10 @@ class ProfileScreen extends StatelessWidget {
                       _buildCaptureSettingsSection(repo, context),
                       const SizedBox(height: 20),
 
-                      const SectionHeader(
-                        title: 'System & Storage',
+                      SectionHeader(
+                        title: LocaleService.instance.isBangla
+                            ? 'সিস্টেম ও স্টোরেজ'
+                            : 'System & Storage',
                         icon: Icons.settings_system_daydream,
                         iconColor: Colors.blueAccent,
                       ),
@@ -253,11 +308,15 @@ class ProfileScreen extends StatelessWidget {
         final email = auth.displayEmail;
         final role = auth.displayRole;
 
-        final parts = name.trim().split(' ').where((p) => p.isNotEmpty).toList();
+        final parts = name
+            .trim()
+            .split(' ')
+            .where((p) => p.isNotEmpty)
+            .toList();
         final initials = parts.isNotEmpty
             ? (parts.length > 1
-                ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
-                : parts[0][0].toUpperCase())
+                  ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
+                  : parts[0][0].toUpperCase())
             : 'UR';
 
         return Container(
@@ -377,8 +436,12 @@ class ProfileScreen extends StatelessWidget {
             children: [
               Expanded(
                 child: _buildActivityStatItem(
-                  title: 'Total Captures',
-                  value: '${stats.totalCaptures}',
+                  title: LocaleService.instance.isBangla
+                      ? 'মোট ক্যাপচার'
+                      : 'Total Captures',
+                  value: LocaleService.instance.toBengaliDigits(
+                    stats.totalCaptures,
+                  ),
                   icon: Icons.camera_alt_outlined,
                   color: AppTheme.accentOrange,
                 ),
@@ -386,8 +449,12 @@ class ProfileScreen extends StatelessWidget {
               Container(width: 1, height: 44, color: AppTheme.borderLight),
               Expanded(
                 child: _buildActivityStatItem(
-                  title: 'Damages Found',
-                  value: '${stats.detectedDamages}',
+                  title: LocaleService.instance.isBangla
+                      ? 'সনাক্ত ক্ষতি'
+                      : 'Damages Found',
+                  value: LocaleService.instance.toBengaliDigits(
+                    stats.detectedDamages,
+                  ),
                   icon: Icons.search_rounded,
                   color: AppTheme.severityHigh,
                 ),
@@ -402,8 +469,12 @@ class ProfileScreen extends StatelessWidget {
             children: [
               Expanded(
                 child: _buildActivityStatItem(
-                  title: 'Distance Scanned',
-                  value: '${stats.kmCovered} km',
+                  title: LocaleService.instance.isBangla
+                      ? 'স্ক্যানকৃত দূরত্ব'
+                      : 'Distance Scanned',
+                  value: LocaleService.instance.isBangla
+                      ? '${LocaleService.instance.toBengaliDigits(stats.kmCovered)} কিমি'
+                      : '${stats.kmCovered} km',
                   icon: Icons.route_rounded,
                   color: AppTheme.longitudinalCrack,
                 ),
@@ -411,8 +482,12 @@ class ProfileScreen extends StatelessWidget {
               Container(width: 1, height: 44, color: AppTheme.borderLight),
               Expanded(
                 child: _buildActivityStatItem(
-                  title: 'Issues Resolved',
-                  value: '${stats.resolvedIssues}',
+                  title: LocaleService.instance.isBangla
+                      ? 'সমাধানকৃত সমস্যা'
+                      : 'Issues Resolved',
+                  value: LocaleService.instance.toBengaliDigits(
+                    stats.resolvedIssues,
+                  ),
                   icon: Icons.task_alt,
                   color: AppTheme.severityLow,
                 ),
@@ -485,12 +560,14 @@ class ProfileScreen extends StatelessWidget {
           border: Border.all(color: AppTheme.borderMedium, width: 1.2),
           boxShadow: AppTheme.cardShadow,
         ),
-        child: const Column(
+        child: Column(
           children: [
             Icon(Icons.pie_chart_outline, color: AppTheme.textMuted, size: 36),
             SizedBox(height: 10),
             Text(
-              'No Damage Detections Yet',
+              LocaleService.instance.isBangla
+                  ? 'এখনও কোনো ক্ষতি সনাক্ত হয়নি'
+                  : 'No Damage Detections Yet',
               style: TextStyle(
                 color: AppTheme.textPrimary,
                 fontSize: 14,
@@ -499,7 +576,9 @@ class ProfileScreen extends StatelessWidget {
             ),
             SizedBox(height: 4),
             Text(
-              'Capture road photos to see AI damage classification breakdown.',
+              LocaleService.instance.isBangla
+                  ? 'এআই ক্ষতি শ্রেণিবিন্যাস দেখতে রাস্তার ছবি তুলুন।'
+                  : 'Capture road photos to see AI damage classification breakdown.',
               textAlign: TextAlign.center,
               style: TextStyle(color: AppTheme.textSecondary, fontSize: 11),
             ),
@@ -519,8 +598,10 @@ class ProfileScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Damage Type Distribution',
+          Text(
+            LocaleService.instance.isBangla
+                ? 'ক্ষতির ধরন বণ্টন'
+                : 'Damage Type Distribution',
             style: TextStyle(
               color: AppTheme.textPrimary,
               fontSize: 14,
@@ -544,7 +625,8 @@ class ProfileScreen extends StatelessWidget {
                         return PieChartSectionData(
                           value: e.value.toDouble(),
                           color: color,
-                          title: '$percent%',
+                          title:
+                              '${LocaleService.instance.toBengaliDigits(percent)}%',
                           titleStyle: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -579,7 +661,7 @@ class ProfileScreen extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '${e.key} (${e.value})',
+                              '${LocaleService.instance.translateDamageType(e.key)} (${LocaleService.instance.toBengaliDigits(e.value)})',
                               style: const TextStyle(
                                 color: AppTheme.textSecondary,
                                 fontSize: 11,
@@ -631,8 +713,10 @@ class ProfileScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Severity Breakdown',
+          Text(
+            LocaleService.instance.isBangla
+                ? 'তীব্রতার বিভাজন'
+                : 'Severity Breakdown',
             style: TextStyle(
               color: AppTheme.textPrimary,
               fontSize: 14,
@@ -663,7 +747,7 @@ class ProfileScreen extends StatelessWidget {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            e.key,
+                            LocaleService.instance.translateSeverity(e.key),
                             style: const TextStyle(
                               color: AppTheme.textSecondary,
                               fontSize: 12,
@@ -673,7 +757,9 @@ class ProfileScreen extends StatelessWidget {
                         ],
                       ),
                       Text(
-                        '${e.value} (${(percent * 100).toInt()}%)',
+                        LocaleService.instance.isBangla
+                            ? '${LocaleService.instance.toBengaliDigits(e.value)} (${LocaleService.instance.toBengaliDigits((percent * 100).toInt())}%)'
+                            : '${e.value} (${(percent * 100).toInt()}%)',
                         style: TextStyle(
                           color: color,
                           fontSize: 12,
@@ -712,12 +798,14 @@ class ProfileScreen extends StatelessWidget {
         border: Border.all(color: AppTheme.borderMedium, width: 1.2),
         boxShadow: AppTheme.cardShadow,
       ),
-      child: const Column(
+      child: Column(
         children: [
           Icon(Icons.history_toggle_off, color: AppTheme.textMuted, size: 36),
           SizedBox(height: 10),
           Text(
-            'No Recent Activity',
+            LocaleService.instance.isBangla
+                ? 'কোনো সাম্প্রতিক কার্যক্রম নেই'
+                : 'No Recent Activity',
             style: TextStyle(
               color: AppTheme.textPrimary,
               fontSize: 14,
@@ -726,7 +814,9 @@ class ProfileScreen extends StatelessWidget {
           ),
           SizedBox(height: 4),
           Text(
-            'Recorded inspections and road damage scans will appear here.',
+            LocaleService.instance.isBangla
+                ? 'রেকর্ডকৃত পরিদর্শন এবং সড়ক স্ক্যান এখানে প্রদর্শিত হবে।'
+                : 'Recorded inspections and road damage scans will appear here.',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppTheme.textSecondary, fontSize: 11),
           ),
@@ -738,11 +828,12 @@ class ProfileScreen extends StatelessWidget {
   /// Recent Inspection card item
   Widget _buildProfileReportCard(DamageReport report, BuildContext context) {
     final severityColor = AppTheme.getSeverityColor(report.severity);
-    final hasPhoto = report.imagePath != null &&
+    final hasPhoto =
+        report.imagePath != null &&
         report.imagePath!.isNotEmpty &&
         (report.imagePath!.startsWith('http') ||
             File(report.imagePath!).existsSync());
-    final timeStr = _formatTimeAgo(report.timestamp);
+    final timeStr = _formatTimeAgo(report.timestamp, LocaleService.instance);
 
     final isGpsOrUnavailable =
         report.address.trim().startsWith('GPS') ||
@@ -815,7 +906,9 @@ class ProfileScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          report.damageType,
+                          LocaleService.instance.translateDamageType(
+                            report.damageType,
+                          ),
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 14.5,
@@ -841,7 +934,9 @@ class ProfileScreen extends StatelessWidget {
                             ),
                           ),
                           child: Text(
-                            report.status.toUpperCase(),
+                            LocaleService.instance
+                                .translateStatus(report.status)
+                                .toUpperCase(),
                             style: TextStyle(
                               color: report.statusColor,
                               fontSize: 8.5,
@@ -874,7 +969,9 @@ class ProfileScreen extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        report.severity,
+                        LocaleService.instance.translateSeverity(
+                          report.severity,
+                        ),
                         style: TextStyle(
                           color: severityColor,
                           fontSize: 11,
@@ -925,7 +1022,8 @@ class ProfileScreen extends StatelessWidget {
 
   void _showReportDetailDialog(DamageReport report, BuildContext context) {
     final severityColor = AppTheme.getSeverityColor(report.severity);
-    final hasImage = report.imagePath != null &&
+    final hasImage =
+        report.imagePath != null &&
         report.imagePath!.isNotEmpty &&
         (report.imagePath!.startsWith('http') ||
             File(report.imagePath!).existsSync());
@@ -971,7 +1069,9 @@ class ProfileScreen extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      report.damageType,
+                      LocaleService.instance.translateDamageType(
+                        report.damageType,
+                      ),
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
@@ -992,7 +1092,7 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      report.severity,
+                      LocaleService.instance.translateSeverity(report.severity),
                       style: TextStyle(
                         color: severityColor,
                         fontWeight: FontWeight.w700,
@@ -1023,12 +1123,243 @@ class ProfileScreen extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Close'),
+                  child: Text(
+                    LocaleService.instance.isBangla ? 'বন্ধ করুন' : 'Close',
+                  ),
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// Language Preference Setting
+  Widget _buildLanguageSection(BuildContext context) {
+    final locale = LocaleService.instance;
+    final isBn = locale.isBangla;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.cardLight,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppTheme.borderMedium, width: 1.2),
+        boxShadow: AppTheme.cardShadow,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppTheme.jellyPurpleColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Center(
+              child: Icon(
+                Icons.translate_rounded,
+                color: AppTheme.jellyPurpleColor,
+                size: 22,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isBn ? 'বাংলা (Bangla)' : 'English',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  locale.t('language_setting_sub'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          // Toggle Pill
+          GestureDetector(
+            onTap: () async {
+              HapticFeedback.selectionClick();
+              await locale.toggleLanguage();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      locale.isBangla
+                          ? 'ভাষা পরিবর্তন করা হয়েছে: বাংলা'
+                          : 'Language switched to English',
+                    ),
+                    duration: const Duration(milliseconds: 1400),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.obsidianBlack,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                isBn ? 'Switch to EN' : 'বাংলায় দেখুন',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Scan Radius Slider Setting
+  Widget _buildScanRadiusTile(ReportRepository repo) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.borderLight, width: 1.2),
+        boxShadow: AppTheme.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppTheme.chipBackground,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.radar_rounded,
+                  size: 18,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      LocaleService.instance.t('scan_radius'),
+                      style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      LocaleService.instance.isBangla
+                          ? 'নিকটবর্তী বিপদের দূরত্ব পরিসীমা'
+                          : 'Proximity detection distance range',
+                      style: const TextStyle(
+                        color: AppTheme.textMuted,
+                        fontSize: 11,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppTheme.aiLavender.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '${LocaleService.instance.toBengaliDigits(repo.alertRadius.toInt())} ${LocaleService.instance.isBangla ? "মি." : "m"}',
+                  style: const TextStyle(
+                    color: AppTheme.aiLavender,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SliderTheme(
+            data: SliderThemeData(
+              activeTrackColor: AppTheme.obsidianBlack,
+              inactiveTrackColor: AppTheme.borderMedium,
+              thumbColor: AppTheme.obsidianBlack,
+              overlayColor: AppTheme.obsidianBlack.withValues(alpha: 0.1),
+              trackHeight: 4,
+            ),
+            child: Slider(
+              value: repo.alertRadius.clamp(10.0, 500.0),
+              min: 10,
+              max: 500,
+              divisions: 49,
+              onChanged: (val) {
+                repo.setAlertRadius(val, persistImmediately: false);
+              },
+              onChangeEnd: (val) {
+                HapticFeedback.selectionClick();
+                repo.setAlertRadius(val, persistImmediately: true);
+              },
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                LocaleService.instance.isBangla
+                    ? '১০ মি. (কাছে)'
+                    : '10m (Near)',
+                style: const TextStyle(color: AppTheme.textMuted, fontSize: 10),
+              ),
+              Text(
+                LocaleService.instance.isBangla
+                    ? '৫০-৫০০ মি.'
+                    : 'Proximity Zone',
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Text(
+                LocaleService.instance.isBangla
+                    ? '৫০০ মি. (দূরে)'
+                    : '500m (Far)',
+                style: const TextStyle(color: AppTheme.textMuted, fontSize: 10),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1042,40 +1373,63 @@ class ProfileScreen extends StatelessWidget {
       children: [
         _buildSettingToggleTile(
           icon: Icons.sensors_rounded,
-          title: 'Hazard Alert Radar',
-          subtitle: 'Active driving proximity scanner and hazard detection',
+          title: LocaleService.instance.isBangla
+              ? 'ঝুঁকি সতর্কতা রাডার'
+              : 'Hazard Alert Radar',
+          subtitle: LocaleService.instance.isBangla
+              ? 'সক্রিয় ড্রাইভ প্রক্সিমিটি স্ক্যানার ও ঝুঁকি সনাক্তকরণ'
+              : 'Active driving proximity scanner and hazard detection',
           value: repo.radarActive,
           onChanged: repo.toggleRadarActive,
         ),
         const SizedBox(height: 8),
+        _buildScanRadiusTile(repo),
+        const SizedBox(height: 8),
         _buildSettingToggleTile(
           icon: Icons.volume_up_outlined,
-          title: 'Sound Alerts',
-          subtitle: 'Play proximity alert audio when near critical hazards',
+          title: LocaleService.instance.isBangla
+              ? 'শব্দ সতর্কতা'
+              : 'Sound Alerts',
+          subtitle: LocaleService.instance.isBangla
+              ? 'গুরুতর ঝুঁকির কাছাকাছি পৌঁছালে অডিও অ্যালার্ম বাজান'
+              : 'Play proximity alert audio when near critical hazards',
           value: repo.soundAlertsEnabled,
           onChanged: repo.toggleSoundAlerts,
         ),
         const SizedBox(height: 8),
         _buildSettingToggleTile(
           icon: Icons.vibration_rounded,
-          title: 'Haptic Vibration',
-          subtitle: 'Vibrate device upon entering hazard alert radius',
+          title: LocaleService.instance.isBangla
+              ? 'হ্যাপটিক কম্পন'
+              : 'Haptic Vibration',
+          subtitle: LocaleService.instance.isBangla
+              ? 'বিপদ পরিসীমায় প্রবেশ করলে ডিভাইস ভাইব্রেট করবে'
+              : 'Vibrate device upon entering hazard alert radius',
           value: repo.vibrationEnabled,
           onChanged: repo.toggleVibration,
         ),
         const SizedBox(height: 8),
         _buildSettingToggleTile(
           icon: Icons.notifications_active_outlined,
-          title: 'Push Notifications',
-          subtitle: 'Receive background alerts when driving near hazards',
+          title: LocaleService.instance.isBangla
+              ? 'পুশ নোটিফিকেশন'
+              : 'Push Notifications',
+          subtitle: LocaleService.instance.isBangla
+              ? 'ঝুঁকির কাছে দিয়ে গাড়ি চালানোর সময় ব্যাকগ্রাউন্ড সতর্কতা পান'
+              : 'Receive background alerts when driving near hazards',
           value: repo.pushNotificationsEnabled,
           onChanged: (val) async {
             if (val) {
-              final granted = await AlertService.requestNotificationPermission();
+              final granted =
+                  await AlertService.requestNotificationPermission();
               if (!granted && context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Notification permission was denied in system settings.'),
+                  SnackBar(
+                    content: Text(
+                      LocaleService.instance.isBangla
+                          ? 'সিস্টেম সেটিংসে নোটিফিকেশন অনুমতি বাতিল করা হয়েছে।'
+                          : 'Notification permission was denied in system settings.',
+                    ),
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
@@ -1087,8 +1441,12 @@ class ProfileScreen extends StatelessWidget {
         const SizedBox(height: 8),
         _buildSettingToggleTile(
           icon: Icons.filter_alt_outlined,
-          title: 'Critical Only Filter',
-          subtitle: 'Only sound warnings for Critical & High damage',
+          title: LocaleService.instance.isBangla
+              ? 'শুধুমাত্র গুরুতর ফিল্টার'
+              : 'Critical Only Filter',
+          subtitle: LocaleService.instance.isBangla
+              ? 'কেবলমাত্র মারাত্মক ও উচ্চ ঝুঁকির জন্য সতর্কবার্তা'
+              : 'Only sound warnings for Critical & High damage',
           value: repo.criticalOnlyAlerts,
           onChanged: repo.toggleCriticalOnly,
         ),
@@ -1097,7 +1455,11 @@ class ProfileScreen extends StatelessWidget {
           width: double.infinity,
           child: OutlinedButton.icon(
             icon: const Icon(Icons.volume_up_rounded, size: 20),
-            label: const Text('Test Proximity Alert'),
+            label: Text(
+              LocaleService.instance.isBangla
+                  ? 'প্রক্সিমিটি সতর্কতা পরীক্ষা করুন'
+                  : 'Test Proximity Alert',
+            ),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 12),
               foregroundColor: AppTheme.obsidianBlack,
@@ -1117,7 +1479,8 @@ class ProfileScreen extends StatelessWidget {
               final willPush = push || allOff;
 
               if (willPush) {
-                final hasPerm = await AlertService.isNotificationPermissionGranted();
+                final hasPerm =
+                    await AlertService.isNotificationPermissionGranted();
                 if (!hasPerm) {
                   await AlertService.requestNotificationPermission();
                 }
@@ -1127,22 +1490,34 @@ class ProfileScreen extends StatelessWidget {
                 sound: willPlaySound,
                 vibrate: willVibrate,
                 notification: willPush,
-                title: 'Road Hazard Alert (Test)',
-                message:
-                    'Proximity detection active. Pothole detected 50m ahead.',
+                title: LocaleService.instance.isBangla
+                    ? 'সড়ক ঝুঁকি সতর্কতা (পরীক্ষামূলক)'
+                    : 'Road Hazard Alert (Test)',
+                message: LocaleService.instance.isBangla
+                    ? 'প্রক্সিমিটি সনাক্তকরণ সক্রিয়। ৫০ মিটার সামনে গর্ত সনাক্ত হয়েছে।'
+                    : 'Proximity detection active. Pothole detected 50m ahead.',
               );
 
               if (context.mounted) {
                 final channels = [
-                  if (willPlaySound) 'Sound',
-                  if (willVibrate) 'Vibration',
-                  if (willPush) 'Push Notification',
+                  if (willPlaySound)
+                    (LocaleService.instance.isBangla ? 'শব্দ' : 'Sound'),
+                  if (willVibrate)
+                    (LocaleService.instance.isBangla ? 'কম্পন' : 'Vibration'),
+                  if (willPush)
+                    (LocaleService.instance.isBangla
+                        ? 'পুশ নোটিফিকেশন'
+                        : 'Push Notification'),
                 ].join(' + ');
 
                 ScaffoldMessenger.of(context).hideCurrentSnackBar();
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('Alert Triggered: $channels operational!'),
+                    content: Text(
+                      LocaleService.instance.isBangla
+                          ? 'অ্যালার্ট কার্যকর হয়েছে: $channels সক্রিয়!'
+                          : 'Alert Triggered: $channels operational!',
+                    ),
                     behavior: SnackBarBehavior.floating,
                     duration: const Duration(seconds: 3),
                   ),
@@ -1193,7 +1568,7 @@ class ProfileScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1209,7 +1584,9 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Pre-trained Model(12.4 MB)',
+                      LocaleService.instance.isBangla
+                          ? 'প্রি-ট্রেইন্ড মডেল (১২.৪ এমবি)'
+                          : 'Pre-trained Model(12.4 MB)',
                       style: TextStyle(
                         color: AppTheme.textSecondary,
                         fontSize: 11,
@@ -1229,8 +1606,8 @@ class ProfileScreen extends StatelessWidget {
                     color: AppTheme.severityLow.withValues(alpha: 0.3),
                   ),
                 ),
-                child: const Text(
-                  'Active',
+                child: Text(
+                  LocaleService.instance.isBangla ? 'সক্রিয়' : 'Active',
                   style: TextStyle(
                     color: AppTheme.severityLow,
                     fontSize: 11,
@@ -1256,8 +1633,12 @@ class ProfileScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _buildSpecItem(
-                        label: 'Resolution',
-                        value: '640 × 640 px',
+                        label: LocaleService.instance.isBangla
+                            ? 'রেজোলিউশন'
+                            : 'Resolution',
+                        value: LocaleService.instance.isBangla
+                            ? '৬৪০ × ৬৪০ পিক্সেল'
+                            : '640 × 640 px',
                         icon: Icons.aspect_ratio_rounded,
                       ),
                     ),
@@ -1268,7 +1649,9 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     Expanded(
                       child: _buildSpecItem(
-                        label: 'Layout',
+                        label: LocaleService.instance.isBangla
+                            ? 'লেআউট'
+                            : 'Layout',
                         value: 'NCHW (Planar)',
                         icon: Icons.layers_rounded,
                       ),
@@ -1280,8 +1663,12 @@ class ProfileScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _buildSpecItem(
-                        label: 'Tensors',
-                        value: '1 × 8 × 8400',
+                        label: LocaleService.instance.isBangla
+                            ? 'টেনসর'
+                            : 'Tensors',
+                        value: LocaleService.instance.isBangla
+                            ? '১ × ৮ × ৮৪০০'
+                            : '1 × 8 × 8400',
                         icon: Icons.grid_view_rounded,
                       ),
                     ),
@@ -1292,8 +1679,12 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     Expanded(
                       child: _buildSpecItem(
-                        label: 'Classes',
-                        value: '1 damage types',
+                        label: LocaleService.instance.isBangla
+                            ? 'শ্রেণি'
+                            : 'Classes',
+                        value: LocaleService.instance.isBangla
+                            ? '১টি ক্ষতির ধরন'
+                            : '1 damage types',
                         icon: Icons.category_rounded,
                       ),
                     ),
@@ -1354,7 +1745,9 @@ class ProfileScreen extends StatelessWidget {
       children: [
         _buildMenuTile(
           icon: Icons.cloud_sync_outlined,
-          title: 'Authority Database Sync',
+          title: LocaleService.instance.isBangla
+              ? 'কর্তৃপক্ষ ডাটাবেজ সিঙ্ক'
+              : 'Authority Database Sync',
           subtitle: ReportSyncService.instance.serverBaseUrl,
           trailing: ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -1368,33 +1761,48 @@ class ProfileScreen extends StatelessWidget {
             ),
             onPressed: () async {
               HapticFeedback.mediumImpact();
-              final count = await ReportSyncService.instance.syncAllLocalReports();
+              final count = await ReportSyncService.instance
+                  .syncAllLocalReports();
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('Synced $count detection(s) to website database.'),
+                    content: Text(
+                      LocaleService.instance.isBangla
+                          ? 'ওয়েবসাইট ডাটাবেজে ${LocaleService.instance.toBengaliDigits(count)}টি সনাক্তকরণ সিঙ্ক করা হয়েছে।'
+                          : 'Synced $count detection(s) to website database.',
+                    ),
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
               }
             },
-            child: const Text('Sync', style: TextStyle(fontSize: 11)),
+            child: Text(
+              LocaleService.instance.isBangla ? 'সিঙ্ক' : 'Sync',
+              style: const TextStyle(fontSize: 11),
+            ),
           ),
         ),
         const SizedBox(height: 8),
 
         _buildMenuTile(
           icon: Icons.storage_outlined,
-          title: 'Stored Inspections',
-          subtitle:
-              '${ReportRepository.instance.reports.length} road damage records in active session',
+          title: LocaleService.instance.isBangla
+              ? 'সংরক্ষিত পরিদর্শন'
+              : 'Stored Inspections',
+          subtitle: LocaleService.instance.isBangla
+              ? 'সক্রিয় সেশনে ${LocaleService.instance.toBengaliDigits(ReportRepository.instance.reports.length)}টি সড়ক ক্ষতির তথ্য'
+              : '${ReportRepository.instance.reports.length} road damage records in active session',
         ),
         const SizedBox(height: 8),
 
         _buildMenuTile(
           icon: Icons.delete_sweep_outlined,
-          title: 'Reset Inspection History',
-          subtitle: 'Clear all session captures and reload sample records',
+          title: LocaleService.instance.isBangla
+              ? 'পরিদর্শন ইতিহাস রিসেট'
+              : 'Reset Inspection History',
+          subtitle: LocaleService.instance.isBangla
+              ? 'সকল সেশন রেকর্ড মুছে নমুনা তথ্য পুনরায় লোড করুন'
+              : 'Clear all session captures and reload sample records',
           isDestructive: true,
           trailing: OutlinedButton(
             style: OutlinedButton.styleFrom(
@@ -1411,13 +1819,20 @@ class ProfileScreen extends StatelessWidget {
             onPressed: () {
               HapticFeedback.mediumImpact();
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Session inspections reset.'),
+                SnackBar(
+                  content: Text(
+                    LocaleService.instance.isBangla
+                        ? 'সেশন পরিদর্শন রিসেট করা হয়েছে।'
+                        : 'Session inspections reset.',
+                  ),
                   behavior: SnackBarBehavior.floating,
                 ),
               );
             },
-            child: const Text('Reset', style: TextStyle(fontSize: 11)),
+            child: Text(
+              LocaleService.instance.isBangla ? 'রিসেট' : 'Reset',
+              style: const TextStyle(fontSize: 11),
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -1432,16 +1847,26 @@ class ProfileScreen extends StatelessWidget {
 
             return _buildMenuTile(
               icon: Icons.cloud_sync_outlined,
-              title: 'Cloud Database & Storage Sync',
+              title: LocaleService.instance.isBangla
+                  ? 'ক্লাউড ডাটাবেজ ও স্টোরেজ সিঙ্ক'
+                  : 'Cloud Database & Storage Sync',
               subtitle: isSyncing
-                  ? 'Syncing reports & photos with Supabase...'
+                  ? (LocaleService.instance.isBangla
+                        ? 'সুপাবেসের সাথে রিপোর্ট ও ছবি সিঙ্ক হচ্ছে...'
+                        : 'Syncing reports & photos with Supabase...')
                   : (pending > 0
-                      ? '$pending pending photo upload(s)'
-                      : 'All road hazard records synchronized'),
+                        ? (LocaleService.instance.isBangla
+                              ? '${LocaleService.instance.toBengaliDigits(pending)}টি ছবি আপলোড বাকি'
+                              : '$pending pending photo upload(s)')
+                        : (LocaleService.instance.isBangla
+                              ? 'সকল সড়ক ক্ষতির তথ্য সমন্বিত'
+                              : 'All road hazard records synchronized')),
               trailing: OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   minimumSize: const Size(60, 32),
                   side: const BorderSide(color: AppTheme.borderMedium),
                   foregroundColor: AppTheme.textPrimary,
@@ -1460,9 +1885,15 @@ class ProfileScreen extends StatelessWidget {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(sync.lastError != null
-                                  ? 'Sync failed: ${sync.lastError}'
-                                  : 'Cloud sync complete!'),
+                              content: Text(
+                                sync.lastError != null
+                                    ? (LocaleService.instance.isBangla
+                                          ? 'সিঙ্ক ব্যর্থ: ${sync.lastError}'
+                                          : 'Sync failed: ${sync.lastError}')
+                                    : (LocaleService.instance.isBangla
+                                          ? 'ক্লাউড সিঙ্ক সম্পন্ন হয়েছে!'
+                                          : 'Cloud sync complete!'),
+                              ),
                               behavior: SnackBarBehavior.floating,
                             ),
                           );
@@ -1474,7 +1905,10 @@ class ProfileScreen extends StatelessWidget {
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Sync', style: TextStyle(fontSize: 11)),
+                    : Text(
+                        LocaleService.instance.isBangla ? 'সিঙ্ক' : 'Sync',
+                        style: const TextStyle(fontSize: 11),
+                      ),
               ),
             );
           },
@@ -1489,13 +1923,19 @@ class ProfileScreen extends StatelessWidget {
 
             return _buildMenuTile(
               icon: Icons.logout_rounded,
-              title: 'Sign Out of Account',
-              subtitle: 'Logged in as ${auth.displayEmail}',
+              title: LocaleService.instance.isBangla
+                  ? 'অ্যাকাউন্ট থেকে লগআউট'
+                  : 'Sign Out of Account',
+              subtitle: LocaleService.instance.isBangla
+                  ? '${auth.displayEmail} হিসেবে সাইন ইন করা আছে'
+                  : 'Logged in as ${auth.displayEmail}',
               isDestructive: true,
               trailing: OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   minimumSize: const Size(64, 32),
                   side: BorderSide(
                     color: AppTheme.severityHigh.withValues(alpha: 0.6),
@@ -1514,15 +1954,19 @@ class ProfileScreen extends StatelessWidget {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      title: const Text(
-                        'Sign Out?',
+                      title: Text(
+                        LocaleService.instance.isBangla
+                            ? 'লগআউট করতে চান?'
+                            : 'Sign Out?',
                         style: TextStyle(
                           color: AppTheme.textPrimary,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      content: const Text(
-                        'Are you sure you want to log out of Amar Path?',
+                      content: Text(
+                        LocaleService.instance.isBangla
+                            ? 'আপনি কি নিশ্চিত যে আপনি ${LocaleService.instance.appName} থেকে লগআউট করতে চান?'
+                            : 'Are you sure you want to log out of ${LocaleService.instance.appName}?',
                         style: TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 13,
@@ -1531,12 +1975,18 @@ class ProfileScreen extends StatelessWidget {
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.of(ctx).pop(false),
-                          child: const Text('Cancel'),
+                          child: Text(
+                            LocaleService.instance.isBangla
+                                ? 'বাতিল'
+                                : 'Cancel',
+                          ),
                         ),
                         TextButton(
                           onPressed: () => Navigator.of(ctx).pop(true),
-                          child: const Text(
-                            'Sign Out',
+                          child: Text(
+                            LocaleService.instance.isBangla
+                                ? 'লগআউট'
+                                : 'Sign Out',
                             style: TextStyle(color: AppTheme.severityHigh),
                           ),
                         ),
@@ -1551,8 +2001,8 @@ class ProfileScreen extends StatelessWidget {
                     }
                   }
                 },
-                child: const Text(
-                  'Sign Out',
+                child: Text(
+                  LocaleService.instance.isBangla ? 'লগআউট' : 'Sign Out',
                   style: TextStyle(fontSize: 11),
                 ),
               ),
@@ -1563,8 +2013,12 @@ class ProfileScreen extends StatelessWidget {
 
         _buildMenuTile(
           icon: Icons.info_outline_rounded,
-          title: 'About Smart Road System',
-          subtitle: 'v1.0.0+1 • Real-time AI Hazard Detection',
+          title: LocaleService.instance.isBangla
+              ? 'স্মার্ট রোড সিস্টেম পরিচিতি'
+              : 'About Smart Road System',
+          subtitle: LocaleService.instance.isBangla
+              ? 'ভার্সন ১.০.০+১ • রিয়েল-টাইম এআই ঝুঁকি সনাক্তকরণ'
+              : 'v1.0.0+1 • Real-time AI Hazard Detection',
         ),
       ],
     );

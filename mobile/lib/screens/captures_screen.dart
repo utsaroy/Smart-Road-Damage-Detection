@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../core/models.dart';
 import '../core/report_repository.dart';
 import '../core/sync_service.dart';
+import '../core/locale_service.dart';
 import '../widgets/crack_visual_widget.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/report_image.dart';
@@ -41,12 +42,31 @@ class _CapturesScreenState extends State<CapturesScreen> {
     super.dispose();
   }
 
+  String _filterLabel(String filter, LocaleService loc) {
+    if (!loc.isBangla) return filter;
+    switch (filter.toLowerCase()) {
+      case 'all':
+        return 'সকল';
+      case 'detected':
+        return 'সনাক্তকৃত';
+      case 'processing':
+        return 'প্রক্রিয়াধীন';
+      case 'pending':
+        return 'অপেক্ষমাণ';
+      case 'resolved':
+        return 'সমাধানকৃত';
+      default:
+        return filter;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = ReportRepository.instance;
+    final loc = LocaleService.instance;
 
     return ListenableBuilder(
-      listenable: repo,
+      listenable: Listenable.merge([repo, loc]),
       builder: (context, _) {
         final reports = _getFilteredReports(repo.reports);
 
@@ -77,9 +97,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Captures',
-                              style: TextStyle(
+                            Text(
+                              loc.t('captures_title'),
+                              style: const TextStyle(
                                 fontSize: 30,
                                 fontWeight: FontWeight.w900,
                                 color: AppTheme.textPrimary,
@@ -95,9 +115,13 @@ class _CapturesScreenState extends State<CapturesScreen> {
                               onTap: () async {
                                 HapticFeedback.lightImpact();
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Syncing captures with cloud...'),
-                                    duration: Duration(milliseconds: 1200),
+                                  SnackBar(
+                                    content: Text(
+                                      loc.isBangla
+                                          ? 'ক্লাউডের সাথে ক্যাপচার সিঙ্ক হচ্ছে...'
+                                          : 'Syncing captures with cloud...',
+                                    ),
+                                    duration: const Duration(milliseconds: 1200),
                                     behavior: SnackBarBehavior.floating,
                                   ),
                                 );
@@ -198,9 +222,11 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             ),
                             onChanged: (val) =>
                                 setState(() => _searchQuery = val),
-                            decoration: const InputDecoration(
-                              hintText: 'Search damage type...',
-                              hintStyle: TextStyle(
+                            decoration: InputDecoration(
+                              hintText: loc.isBangla
+                                  ? 'ক্ষতির ধরন অনুসন্ধান...'
+                                  : 'Search damage type...',
+                              hintStyle: const TextStyle(
                                 color: AppTheme.textMuted,
                                 fontSize: 12.5,
                               ),
@@ -262,7 +288,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                               ),
                             ),
                             child: Text(
-                              f,
+                              _filterLabel(f, loc),
                               style: TextStyle(
                                 color: isSelected
                                     ? Colors.white
@@ -289,24 +315,26 @@ class _CapturesScreenState extends State<CapturesScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        '${reports.length} ${reports.length == 1 ? "report" : "reports"} showing',
+                        loc.isBangla
+                            ? '${loc.toBengaliDigits(reports.length)}টি রিপোর্ট পাওয়া গেছে'
+                            : '${reports.length} ${reports.length == 1 ? "report" : "reports"} showing',
                         style: const TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const Row(
+                      Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.swap_vert_rounded,
                             size: 14,
                             color: AppTheme.textMuted,
                           ),
-                          SizedBox(width: 3),
+                          const SizedBox(width: 3),
                           Text(
-                            'Recent first',
-                            style: TextStyle(
+                            loc.isBangla ? 'সর্বশেষ প্রথম' : 'Recent first',
+                            style: const TextStyle(
                               color: AppTheme.textMuted,
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
@@ -343,19 +371,21 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          const Text(
-                            'No matching captures found',
-                            style: TextStyle(
+                          Text(
+                            loc.t('no_captures_found'),
+                            style: const TextStyle(
                               color: AppTheme.textPrimary,
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(height: 6),
-                          const Text(
-                            'Try adjusting your search or filters, or tap the center + button in the bottom dock to scan road damage.',
+                          Text(
+                            loc.isBangla
+                                ? 'অনুসন্ধান বা ফিল্টার পরিবর্তন করুন, অথবা ক্ষতি স্ক্যান করতে নিচের মাঝের + বাটনে চাপুন।'
+                                : 'Try adjusting your search or filters, or tap the center + button in the bottom dock to scan road damage.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               color: AppTheme.textMuted,
                               fontSize: 12,
                               height: 1.4,
@@ -402,23 +432,35 @@ class _CapturesScreenState extends State<CapturesScreen> {
     }).toList();
   }
 
-  String _formatTimeAgo(DateTime dt) {
+  String _formatTimeAgo(DateTime dt, [LocaleService? loc]) {
+    final l = loc ?? LocaleService.instance;
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    if (diff.inDays == 1) return 'Yesterday';
-    return '${diff.inDays}d ago';
+    if (diff.inSeconds < 60) return l.isBangla ? 'এইমাত্র' : 'Just now';
+    if (diff.inMinutes < 60) {
+      return l.isBangla
+          ? '${l.toBengaliDigits(diff.inMinutes)} মি. আগে'
+          : '${diff.inMinutes}m ago';
+    }
+    if (diff.inHours < 24) {
+      return l.isBangla
+          ? '${l.toBengaliDigits(diff.inHours)} ঘ. আগে'
+          : '${diff.inHours}h ago';
+    }
+    if (diff.inDays == 1) return l.isBangla ? 'গতকাল' : 'Yesterday';
+    return l.isBangla
+        ? '${l.toBengaliDigits(diff.inDays)} দিন আগে'
+        : '${diff.inDays}d ago';
   }
 
   /// Card item in history list styled like the homepage bordered cards
   Widget _buildReportCard(DamageReport report) {
+    final loc = LocaleService.instance;
     final severityColor = AppTheme.getSeverityColor(report.severity);
     final hasPhoto = report.imagePath != null &&
         report.imagePath!.isNotEmpty &&
         (report.imagePath!.startsWith('http') ||
             File(report.imagePath!).existsSync());
-    final timeStr = _formatTimeAgo(report.timestamp);
+    final timeStr = _formatTimeAgo(report.timestamp, loc);
 
     final isGpsOrUnavailable =
         report.address.trim().startsWith('GPS') ||
@@ -493,7 +535,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          report.damageType,
+                          loc.translateDamageType(report.damageType),
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 14.5,
@@ -528,7 +570,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                               ),
                               const SizedBox(width: 3),
                               Text(
-                                report.status.toUpperCase(),
+                                loc.translateStatus(report.status).toUpperCase(),
                                 style: TextStyle(
                                   color: report.statusColor,
                                   fontSize: 8.5,
@@ -563,7 +605,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        report.severity,
+                        loc.translateSeverity(report.severity),
                         style: TextStyle(
                           color: severityColor,
                           fontSize: 11,
@@ -599,7 +641,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             ),
                           ),
                           child: Text(
-                            '${report.defectCount} Hazards',
+                            loc.isBangla
+                                ? '${loc.toBengaliDigits(report.defectCount)}টি ঝুঁকি'
+                                : '${report.defectCount} Hazards',
                             style: const TextStyle(
                               color: AppTheme.accentOrange,
                               fontSize: 9.5,
@@ -656,6 +700,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
     DamageReport report, {
     bool isNewCapture = false,
   }) {
+    final loc = LocaleService.instance;
     final severityColor = AppTheme.getSeverityColor(report.severity);
 
     showModalBottomSheet(
@@ -706,18 +751,20 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           color: AppTheme.severityLow.withValues(alpha: 0.35),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.check_circle,
                             color: AppTheme.severityLow,
                             size: 16,
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Damage recorded and saved with GPS tag!',
-                              style: TextStyle(
+                              loc.isBangla
+                                  ? 'ক্ষতি সংরক্ষিত হয়েছে এবং GPS ট্যাগ যুক্ত হয়েছে!'
+                                  : 'Damage recorded and saved with GPS tag!',
+                              style: const TextStyle(
                                 color: AppTheme.severityLow,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -737,7 +784,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              report.damageType,
+                              loc.translateDamageType(report.damageType),
                               style: const TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
@@ -747,7 +794,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
-                              'Report ${report.id} • ${report.status.toUpperCase()}',
+                              loc.isBangla
+                                  ? 'রিপোর্ট ${loc.toBengaliDigits(report.id)} • ${loc.translateStatus(report.status).toUpperCase()}'
+                                  : 'Report ${report.id} • ${report.status.toUpperCase()}',
                               style: const TextStyle(
                                 color: AppTheme.textMuted,
                                 fontSize: 11,
@@ -770,7 +819,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           ),
                         ),
                         child: Text(
-                          report.severity.toUpperCase(),
+                          loc.translateSeverity(report.severity).toUpperCase(),
                           style: TextStyle(
                             color: severityColor,
                             fontSize: 11,
@@ -793,9 +842,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                   const SizedBox(height: 16),
 
                   // AI Detection Metrics
-                  const Text(
-                    'AI Detection Metrics',
-                    style: TextStyle(
+                  Text(
+                    loc.isBangla ? 'এআই সনাক্তকরণ মেট্রিক্স' : 'AI Detection Metrics',
+                    style: const TextStyle(
                       color: AppTheme.textPrimary,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -806,18 +855,20 @@ class _CapturesScreenState extends State<CapturesScreen> {
                     children: [
                       Expanded(
                         child: _buildMetricTile(
-                          'Confidence',
+                          loc.isBangla ? 'নিশ্চয়তা' : 'Confidence',
                           report.confidenceScore > 0
-                              ? '${(report.confidenceScore * 100).toStringAsFixed(1)}%'
-                              : 'Detected',
+                              ? (loc.isBangla
+                                  ? '${loc.toBengaliDigits((report.confidenceScore * 100).toStringAsFixed(1))}%'
+                                  : '${(report.confidenceScore * 100).toStringAsFixed(1)}%')
+                              : (loc.isBangla ? 'সনাক্তকৃত' : 'Detected'),
                           Icons.verified_outlined,
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: _buildMetricTile(
-                          'Severity',
-                          report.severity,
+                          loc.isBangla ? 'তীব্রতা' : 'Severity',
+                          loc.translateSeverity(report.severity),
                           Icons.speed_rounded,
                         ),
                       ),
@@ -825,13 +876,17 @@ class _CapturesScreenState extends State<CapturesScreen> {
                       Expanded(
                         child: _buildMetricTile(
                           report.hasMultipleDefects
-                              ? 'Total Defects'
-                              : 'Frame Coverage',
+                              ? (loc.isBangla ? 'মোট ত্রুটি' : 'Total Defects')
+                              : (loc.isBangla ? 'ফ্রেম কভারেজ' : 'Frame Coverage'),
                           report.hasMultipleDefects
-                              ? '${report.defectCount} detected'
+                              ? (loc.isBangla
+                                  ? '${loc.toBengaliDigits(report.defectCount)}টি সনাক্ত'
+                                  : '${report.defectCount} detected')
                               : (report.boundingBox != null
-                                    ? '${(report.boundingBox!.width * report.boundingBox!.height * 100).toStringAsFixed(1)}%'
-                                    : 'Detected'),
+                                    ? (loc.isBangla
+                                        ? '${loc.toBengaliDigits((report.boundingBox!.width * report.boundingBox!.height * 100).toStringAsFixed(1))}%'
+                                        : '${(report.boundingBox!.width * report.boundingBox!.height * 100).toStringAsFixed(1)}%')
+                                    : (loc.isBangla ? 'সনাক্তকৃত' : 'Detected')),
                           report.hasMultipleDefects
                               ? Icons.grid_view_rounded
                               : Icons.aspect_ratio_rounded,
@@ -843,9 +898,11 @@ class _CapturesScreenState extends State<CapturesScreen> {
                     const SizedBox(height: 14),
                     Row(
                       children: [
-                        const Text(
-                          'Detected Hazards Breakdown',
-                          style: TextStyle(
+                        Text(
+                          loc.isBangla
+                              ? 'সনাক্তকৃত ঝুঁকির বিবরণ'
+                              : 'Detected Hazards Breakdown',
+                          style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -862,7 +919,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            '${report.defectCount} Items',
+                            loc.isBangla
+                                ? '${loc.toBengaliDigits(report.defectCount)}টি আইটেম'
+                                : '${report.defectCount} Items',
                             style: TextStyle(
                               color: severityColor,
                               fontSize: 11,
@@ -905,7 +964,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                                     ),
                                     alignment: Alignment.center,
                                     child: Text(
-                                      '${idx + 1}',
+                                      loc.toBengaliDigits(idx + 1),
                                       style: TextStyle(
                                         color: hColor,
                                         fontSize: 11,
@@ -920,7 +979,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          hazard.label,
+                                          loc.translateDamageType(hazard.label),
                                           style: const TextStyle(
                                             color: AppTheme.textPrimary,
                                             fontSize: 13,
@@ -928,7 +987,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'Surface coverage: $areaPercent%',
+                                          loc.isBangla
+                                              ? 'সারফেস কভারেজ: ${loc.toBengaliDigits(areaPercent)}%'
+                                              : 'Surface coverage: $areaPercent%',
                                           style: const TextStyle(
                                             color: AppTheme.textMuted,
                                             fontSize: 11,
@@ -950,7 +1011,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                                       ),
                                     ),
                                     child: Text(
-                                      '${(hazard.confidence * 100).toInt()}% Conf.',
+                                      loc.isBangla
+                                          ? '${loc.toBengaliDigits((hazard.confidence * 100).toInt())}% নিশ্চিত'
+                                          : '${(hazard.confidence * 100).toInt()}% Conf.',
                                       style: TextStyle(
                                         color: severityColor,
                                         fontSize: 11,
@@ -977,9 +1040,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                   const SizedBox(height: 16),
 
                   // Location Details
-                  const Text(
-                    'Location & GPS',
-                    style: TextStyle(
+                  Text(
+                    loc.isBangla ? 'অবস্থান ও জিপিএস' : 'Location & GPS',
+                    style: const TextStyle(
                       color: AppTheme.textPrimary,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -1022,7 +1085,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                'Lat: ${report.latitude.toStringAsFixed(5)}, Lng: ${report.longitude.toStringAsFixed(5)}',
+                                loc.isBangla
+                                    ? 'অক্ষাংশ: ${loc.toBengaliDigits(report.latitude.toStringAsFixed(5))}, দ্রাঘিমাংশ: ${loc.toBengaliDigits(report.longitude.toStringAsFixed(5))}'
+                                    : 'Lat: ${report.latitude.toStringAsFixed(5)}, Lng: ${report.longitude.toStringAsFixed(5)}',
                                 style: const TextStyle(
                                   color: AppTheme.textMuted,
                                   fontSize: 11,
@@ -1041,24 +1106,28 @@ class _CapturesScreenState extends State<CapturesScreen> {
                                   ),
                                 );
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Coordinates copied!'),
-                                    duration: Duration(seconds: 1),
+                                  SnackBar(
+                                    content: Text(
+                                      loc.isBangla
+                                          ? 'স্থানাঙ্ক কপি করা হয়েছে!'
+                                          : 'Coordinates copied!',
+                                    ),
+                                    duration: const Duration(seconds: 1),
                                   ),
                                 );
                               },
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
+                                  const Icon(
                                     Icons.copy,
                                     size: 12,
                                     color: AppTheme.accentAmber,
                                   ),
-                                  SizedBox(width: 3),
+                                  const SizedBox(width: 3),
                                   Text(
-                                    'Copy',
-                                    style: TextStyle(
+                                    loc.isBangla ? 'কপি' : 'Copy',
+                                    style: const TextStyle(
                                       color: AppTheme.accentAmber,
                                       fontSize: 10,
                                       fontWeight: FontWeight.w600,
@@ -1076,9 +1145,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
 
                   // AI Inspection Notes
                   if (report.notes != null) ...[
-                    const Text(
-                      'Model Notes',
-                      style: TextStyle(
+                    Text(
+                      loc.isBangla ? 'মডেল নোট' : 'Model Notes',
+                      style: const TextStyle(
                         color: AppTheme.textPrimary,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -1116,7 +1185,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             size: 15,
                           ),
                           label: Text(
-                            report.status == 'resolved' ? 'Reopen' : 'Resolve',
+                            report.status == 'resolved'
+                                ? (loc.isBangla ? 'পুনরায় খুলুন' : 'Reopen')
+                                : (loc.isBangla ? 'সমাধান করুন' : 'Resolve'),
                             style: const TextStyle(fontSize: 12),
                           ),
                           style: OutlinedButton.styleFrom(
@@ -1140,8 +1211,12 @@ class _CapturesScreenState extends State<CapturesScreen> {
                               SnackBar(
                                 content: Text(
                                   report.status == 'resolved'
-                                      ? 'Report reopened'
-                                      : 'Marked as resolved!',
+                                      ? (loc.isBangla
+                                          ? 'রিপোর্ট পুনরায় খোলা হয়েছে'
+                                          : 'Report reopened')
+                                      : (loc.isBangla
+                                          ? 'সমাধান হিসেবে চিহ্নিত!'
+                                          : 'Marked as resolved!'),
                                 ),
                                 duration: const Duration(seconds: 1),
                               ),
@@ -1153,9 +1228,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                       Expanded(
                         child: ElevatedButton.icon(
                           icon: const Icon(Icons.map_outlined, size: 16),
-                          label: const Text(
-                            'Show on Map',
-                            style: TextStyle(
+                          label: Text(
+                            loc.isBangla ? 'ম্যাপে দেখুন' : 'Show on Map',
+                            style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                             ),
