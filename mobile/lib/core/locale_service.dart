@@ -243,6 +243,13 @@ class LocaleService extends ChangeNotifier {
     'map_style_satellite': 'Satellite',
     'tap_marker_details': 'Tap marker for defect details',
     'recenter_gps': 'Recenter GPS',
+    'view_details': 'View Details',
+    'badge_you': 'YOU',
+    'badge_community': 'COMMUNITY',
+    'in_range': 'In Range!',
+    'live_hazard_map': 'Live Hazard Map',
+    'my_gps_location': 'My GPS Location',
+    'map_style_tooltip': 'Map Style',
 
     // Profile & Settings
     'profile_title': 'Profile & Settings',
@@ -334,6 +341,13 @@ class LocaleService extends ChangeNotifier {
     'map_style_satellite': 'স্যাটেলাইট',
     'tap_marker_details': 'বিস্তারিত দেখতে মার্কারে ট্যাপ করুন',
     'recenter_gps': 'বর্তমান অবস্থান',
+    'view_details': 'বিস্তারিত দেখুন',
+    'badge_you': 'আপনি',
+    'badge_community': 'কমিউনিটি',
+    'in_range': 'সীমার মধ্যে!',
+    'live_hazard_map': 'লাইভ ঝুঁকি মানচিত্র',
+    'my_gps_location': 'আমার জিপিএস অবস্থান',
+    'map_style_tooltip': 'মানচিত্রের ধরন',
 
     // Profile & Settings
     'profile_title': 'প্রোফাইল ও সেটিংস',

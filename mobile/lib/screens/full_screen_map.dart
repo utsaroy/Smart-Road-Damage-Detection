@@ -15,6 +15,8 @@ import '../core/location_service.dart';
 import '../core/compass_service.dart';
 import '../widgets/heading_cone_painter.dart';
 import '../widgets/report_image.dart';
+import '../widgets/hazard_detail_sheet.dart';
+import '../core/locale_service.dart';
 
 /// Full screen interactive hazard map screen displaying all detected road damages,
 /// user camera captures, and radar hazard alerts.
@@ -182,9 +184,10 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
   @override
   Widget build(BuildContext context) {
     final repo = ReportRepository.instance;
+    final loc = LocaleService.instance;
 
     return ListenableBuilder(
-      listenable: repo,
+      listenable: Listenable.merge([repo, loc]),
       builder: (context, _) {
         final allItems = repo.getMapHazardItems(_userLocation);
         final userCaptureCount = allItems.where((i) => i.isUserCapture).length;
@@ -406,9 +409,9 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                                       Text(
                                         hasHazardInRadius
                                             ? (hazardsInRadius.length == 1
-                                                ? '${closestHazard!.damageType} In Range!'
-                                                : '${hazardsInRadius.length} Hazards In Range!')
-                                            : 'Live Hazard Map',
+                                                ? '${loc.translateDamageType(closestHazard!.damageType)} ${loc.t('in_range')}'
+                                                : (loc.isBangla ? '${loc.toBengaliDigits(hazardsInRadius.length)}টি ঝুঁকি ${loc.t('in_range')}' : '${hazardsInRadius.length} Hazards In Range!'))
+                                            : loc.t('live_hazard_map'),
                                         style: TextStyle(
                                           color: hasHazardInRadius
                                               ? alertSeverityColor
@@ -422,8 +425,8 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                                       ),
                                       Text(
                                         hasHazardInRadius
-                                            ? '${closestHazard!.distanceMeters.toInt()}m away • ${closestHazard.severity}'
-                                            : '${allItems.length} hazards • $userCaptureCount captures',
+                                            ? '${loc.formatDistance(closestHazard!.distanceMeters)} • ${loc.translateSeverity(closestHazard.severity)}'
+                                            : (loc.isBangla ? '${loc.toBengaliDigits(allItems.length)}টি ঝুঁকি • ${loc.toBengaliDigits(userCaptureCount)}টি ক্যাপচার' : '${allItems.length} hazards • $userCaptureCount captures'),
                                         style: TextStyle(
                                           color: hasHazardInRadius
                                               ? AppTheme.textPrimary.withValues(alpha: 0.8)
@@ -488,7 +491,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                 duration: const Duration(milliseconds: 250),
                 curve: Curves.easeOutCubic,
                 right: 16,
-                bottom: _selectedItem != null ? 220 : 32,
+                bottom: _selectedItem != null ? 275 : 32,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -496,7 +499,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                     _buildFloatingButton(
                       icon: Icons.my_location,
                       color: Colors.blueAccent,
-                      tooltip: 'My GPS Location',
+                      tooltip: loc.t('my_gps_location'),
                       onTap: _recenterGps,
                     ),
                     const SizedBox(height: 10),
@@ -505,7 +508,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                     _buildFloatingButton(
                       icon: Icons.layers_outlined,
                       color: AppTheme.textPrimary,
-                      tooltip: 'Map Style: ${_mapStyle.toUpperCase()}',
+                      tooltip: '${loc.t('map_style_tooltip')}: ${_mapStyle.toUpperCase()}',
                       onTap: _cycleMapStyle,
                     ),
                   ],
@@ -693,6 +696,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
   }
 
   Widget _buildSelectedItemCard(MapHazardItem item) {
+    final loc = LocaleService.instance;
     final severityColor = AppTheme.getSeverityColor(item.severity);
     final damageColor = AppTheme.getDamageTypeColor(item.damageType);
 
@@ -757,7 +761,9 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                       children: [
                         Expanded(
                           child: Text(
-                            item.title,
+                            item.title.isNotEmpty
+                                ? loc.translateDamageType(item.title)
+                                : loc.translateDamageType(item.damageType),
                             style: const TextStyle(
                               color: AppTheme.textPrimary,
                               fontSize: 15,
@@ -786,12 +792,12 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                           ),
                           child: Text(
                             item.isUserCapture
-                                ? 'YOU'
+                                ? loc.t('badge_you')
                                 : ((item.sourceReport?.reportedBy != null &&
                                         item.sourceReport!.reportedBy.trim().isNotEmpty &&
                                         item.sourceReport!.reportedBy.trim().toLowerCase() != 'you')
                                     ? item.sourceReport!.reportedBy.trim().toUpperCase()
-                                    : 'COMMUNITY'),
+                                    : loc.t('badge_community')),
                             style: TextStyle(
                               color: item.isUserCapture
                                   ? Colors.white
@@ -857,7 +863,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                         ),
                       ),
                       child: Text(
-                        item.severity.toUpperCase(),
+                        loc.translateSeverity(item.severity).toUpperCase(),
                         style: TextStyle(
                           color: severityColor,
                           fontSize: 10,
@@ -876,7 +882,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        item.damageType,
+                        loc.translateDamageType(item.damageType),
                         style: TextStyle(
                           color: damageColor,
                           fontSize: 10,
@@ -886,7 +892,9 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                     ),
                     if (item.confidence > 0)
                       Text(
-                        '${(item.confidence * 100).toInt()}% Conf',
+                        loc.isBangla
+                            ? '${loc.toBengaliDigits((item.confidence * 100).toInt())}% নিশ্চিত'
+                            : '${(item.confidence * 100).toInt()}% Conf',
                         style: const TextStyle(
                           color: AppTheme.textMuted,
                           fontSize: 10.5,
@@ -898,11 +906,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
               ),
               const SizedBox(width: 8),
               Text(
-                distanceM > 0
-                    ? (distanceM >= 1000
-                        ? '${(distanceM / 1000).toStringAsFixed(1)}km'
-                        : '${distanceM.toInt()}m away')
-                    : 'Nearby',
+                loc.formatDistance(distanceM),
                 style: TextStyle(
                   color: severityColor,
                   fontSize: 13.5,
@@ -910,6 +914,40 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () {
+                if (item.sourceReport != null) {
+                  showReportDetailSheet(
+                    context,
+                    item.sourceReport!,
+                    onShowOnMap: () => Navigator.pop(context),
+                  );
+                } else {
+                  showHazardDetailSheet(context, item);
+                }
+              },
+              icon: const Icon(Icons.info_outline_rounded, size: 16),
+              label: Text(
+                loc.t('view_details'),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.obsidianBlack,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
           ),
         ],
       ),
