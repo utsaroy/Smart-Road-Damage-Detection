@@ -665,6 +665,44 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                   ),
                 ),
               ),
+            if (item.verificationCount > 1)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppTheme.obsidianBlack,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.white, width: 1),
+                  ),
+                  child: Text(
+                    LocaleService.instance.toBengaliDigits(item.verificationCount),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+            if (item.isPendingResolution)
+              Positioned(
+                top: 0,
+                left: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: const BoxDecoration(
+                    color: Colors.amber,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.build_rounded,
+                    size: 8,
+                    color: Colors.black,
+                  ),
+                ),
+              ),
           ],
         ),
         Transform.translate(
@@ -899,6 +937,48 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                           color: AppTheme.textMuted,
                           fontSize: 10.5,
                           fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    if (item.verificationCount > 1)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: AppTheme.obsidianBlack.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          loc.isBangla
+                              ? '👍 ${loc.toBengaliDigits(item.verificationCount)} নিশ্চিত'
+                              : '👍 ${item.verificationCount} verified',
+                          style: const TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    if (item.isPendingResolution)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.amber, width: 0.8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.build_rounded, size: 9, color: Colors.deepOrange),
+                            const SizedBox(width: 3),
+                            Text(
+                              loc.isBangla ? 'মেরামত ভোট' : 'Pending Repair',
+                              style: const TextStyle(
+                                color: Colors.deepOrange,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                   ],

@@ -24,12 +24,32 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _onCreate,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           try {
             await db.execute('ALTER TABLE damage_reports ADD COLUMN userId TEXT');
+          } catch (_) {}
+        }
+        if (oldVersion < 3) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN verificationCount INTEGER NOT NULL DEFAULT 1');
+          } catch (_) {}
+          try {
+            await db.execute("ALTER TABLE damage_reports ADD COLUMN upvotedUserIds TEXT DEFAULT '[]'");
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN resolveVotesCount INTEGER NOT NULL DEFAULT 0');
+          } catch (_) {}
+          try {
+            await db.execute("ALTER TABLE damage_reports ADD COLUMN resolveVotedUserIds TEXT DEFAULT '[]'");
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN lastVerifiedAt TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN parentReportId TEXT');
           } catch (_) {}
         }
       },
@@ -62,7 +82,13 @@ class DatabaseService {
         bbox_right REAL,
         bbox_bottom REAL,
         imageWidth INTEGER,
-        imageHeight INTEGER
+        imageHeight INTEGER,
+        verificationCount INTEGER NOT NULL DEFAULT 1,
+        upvotedUserIds TEXT DEFAULT '[]',
+        resolveVotesCount INTEGER NOT NULL DEFAULT 0,
+        resolveVotedUserIds TEXT DEFAULT '[]',
+        lastVerifiedAt TEXT,
+        parentReportId TEXT
       )
     ''');
 
@@ -110,6 +136,20 @@ class DatabaseService {
       );
     } catch (e) {
       debugPrint('[DatabaseService] Error inserting report: $e');
+    }
+  }
+
+  Future<void> updateReport(DamageReport report) async {
+    try {
+      final db = await database;
+      await db.update(
+        'damage_reports',
+        report.toDatabaseMap(),
+        where: 'id = ?',
+        whereArgs: [report.id],
+      );
+    } catch (e) {
+      debugPrint('[DatabaseService] Error updating report: $e');
     }
   }
 

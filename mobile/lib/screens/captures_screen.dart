@@ -610,6 +610,28 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (report.verificationCount > 1) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          width: 3,
+                          height: 3,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          loc.isBangla
+                              ? '👍 ${loc.toBengaliDigits(report.verificationCount)}'
+                              : '👍 ${report.verificationCount}',
+                          style: const TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                       if (report.hasMultipleDefects) ...[
                         const SizedBox(width: 8),
                         Container(

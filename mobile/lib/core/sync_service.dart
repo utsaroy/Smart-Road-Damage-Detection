@@ -244,6 +244,12 @@ class SyncService extends ChangeNotifier {
           'detections': detectionsData,
           'reported_by': AuthService.instance.displayName,
           'created_at': report.timestamp.toUtc().toIso8601String(),
+          'verification_count': report.verificationCount,
+          'upvoted_user_ids': report.upvotedUserIds,
+          'resolve_votes_count': report.resolveVotesCount,
+          'resolve_voted_user_ids': report.resolveVotedUserIds,
+          'last_verified_at': (report.lastVerifiedAt ?? report.timestamp).toUtc().toIso8601String(),
+          'parent_report_id': report.parentReportId,
         });
         uploadedCount++;
       } catch (e) {
@@ -252,6 +258,37 @@ class SyncService extends ChangeNotifier {
     }
 
     return uploadedCount;
+  }
+
+  /// Immediately push an updated or voted report to Supabase
+  Future<void> syncReport(DamageReport report) async {
+    final client = SupabaseConfig.clientOrNull;
+    if (client == null) return;
+    try {
+      final userId = client.auth.currentUser?.id;
+      final detectionsData = report.detections.map((d) => d.toMap()).toList();
+      await client.from('damage_reports').upsert({
+        'id': report.id,
+        'user_id': userId,
+        'damage_type': report.damageType,
+        'severity': report.severity,
+        'latitude': report.latitude,
+        'longitude': report.longitude,
+        'address': report.address,
+        'confidence_score': report.confidenceScore,
+        'status': report.status,
+        'verification_count': report.verificationCount,
+        'upvoted_user_ids': report.upvotedUserIds,
+        'resolve_votes_count': report.resolveVotesCount,
+        'resolve_voted_user_ids': report.resolveVotedUserIds,
+        'last_verified_at': (report.lastVerifiedAt ?? report.timestamp).toUtc().toIso8601String(),
+        'parent_report_id': report.parentReportId,
+        'detections': detectionsData,
+      });
+      debugPrint('[SyncService] Synced report vote to Supabase: ${report.id}');
+    } catch (e) {
+      debugPrint('[SyncService] Error syncing report to Supabase: $e');
+    }
   }
 
   /// Query nearby road hazards submitted by other users or web authority
@@ -282,9 +319,16 @@ class SyncService extends ChangeNotifier {
         } else {
           final existing = repo.reports[existingIndex];
           if (existing.status != report.status ||
+              existing.verificationCount != report.verificationCount ||
+              existing.resolveVotesCount != report.resolveVotesCount ||
               (existing.imagePath == null && report.imagePath != null)) {
             await repo.updateReport(existing.copyWith(
               status: report.status,
+              verificationCount: report.verificationCount,
+              resolveVotesCount: report.resolveVotesCount,
+              upvotedUserIds: report.upvotedUserIds,
+              resolveVotedUserIds: report.resolveVotedUserIds,
+              lastVerifiedAt: report.lastVerifiedAt,
               imagePath: report.imagePath ?? existing.imagePath,
             ));
           }
@@ -324,6 +368,18 @@ class SyncService extends ChangeNotifier {
       estimatedDepthCm: (map['estimated_depth_cm'] as num?)?.toDouble(),
       imagePath: map['image_url']?.toString(),
       detections: detectionsList,
+      verificationCount: (map['verification_count'] as num?)?.toInt() ?? 1,
+      upvotedUserIds: (map['upvoted_user_ids'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      resolveVotesCount: (map['resolve_votes_count'] as num?)?.toInt() ?? 0,
+      resolveVotedUserIds: (map['resolve_voted_user_ids'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      lastVerifiedAt: DateTime.tryParse(map['last_verified_at']?.toString() ?? ''),
+      parentReportId: map['parent_report_id']?.toString(),
     );
   }
 

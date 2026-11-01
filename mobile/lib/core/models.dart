@@ -62,6 +62,12 @@ class DamageReport {
   final Rect? _legacyBoundingBox;
   final int? imageWidth;
   final int? imageHeight;
+  final int verificationCount;
+  final List<String> upvotedUserIds;
+  final int resolveVotesCount;
+  final List<String> resolveVotedUserIds;
+  final DateTime? lastVerifiedAt;
+  final String? parentReportId;
 
   const DamageReport({
     required this.id,
@@ -84,6 +90,12 @@ class DamageReport {
     Rect? boundingBox,
     this.imageWidth,
     this.imageHeight,
+    this.verificationCount = 1,
+    this.upvotedUserIds = const [],
+    this.resolveVotesCount = 0,
+    this.resolveVotedUserIds = const [],
+    this.lastVerifiedAt,
+    this.parentReportId,
   }) : _legacyBoundingBox = boundingBox;
 
   /// Primary bounding box for backward compatibility with single-box views
@@ -116,6 +128,12 @@ class DamageReport {
     Rect? boundingBox,
     int? imageWidth,
     int? imageHeight,
+    int? verificationCount,
+    List<String>? upvotedUserIds,
+    int? resolveVotesCount,
+    List<String>? resolveVotedUserIds,
+    DateTime? lastVerifiedAt,
+    String? parentReportId,
   }) {
     return DamageReport(
       id: id ?? this.id,
@@ -138,6 +156,12 @@ class DamageReport {
       boundingBox: boundingBox ?? _legacyBoundingBox,
       imageWidth: imageWidth ?? this.imageWidth,
       imageHeight: imageHeight ?? this.imageHeight,
+      verificationCount: verificationCount ?? this.verificationCount,
+      upvotedUserIds: upvotedUserIds ?? this.upvotedUserIds,
+      resolveVotesCount: resolveVotesCount ?? this.resolveVotesCount,
+      resolveVotedUserIds: resolveVotedUserIds ?? this.resolveVotedUserIds,
+      lastVerifiedAt: lastVerifiedAt ?? this.lastVerifiedAt,
+      parentReportId: parentReportId ?? this.parentReportId,
     );
   }
 
@@ -167,12 +191,33 @@ class DamageReport {
       'bbox_bottom': boundingBox?.bottom,
       'imageWidth': imageWidth,
       'imageHeight': imageHeight,
+      'verificationCount': verificationCount,
+      'verification_count': verificationCount,
+      'upvotedUserIds': upvotedUserIds,
+      'upvoted_user_ids': upvotedUserIds,
+      'resolveVotesCount': resolveVotesCount,
+      'resolve_votes_count': resolveVotesCount,
+      'resolveVotedUserIds': resolveVotedUserIds,
+      'resolve_voted_user_ids': resolveVotedUserIds,
+      'lastVerifiedAt': (lastVerifiedAt ?? timestamp).toIso8601String(),
+      'last_verified_at': (lastVerifiedAt ?? timestamp).toIso8601String(),
+      'parentReportId': parentReportId,
+      'parent_report_id': parentReportId,
     };
   }
 
   Map<String, dynamic> toDatabaseMap() {
     final map = toMap();
     map['detections'] = jsonEncode(detections.map((d) => d.toMap()).toList());
+    map['upvotedUserIds'] = jsonEncode(upvotedUserIds);
+    map['resolveVotedUserIds'] = jsonEncode(resolveVotedUserIds);
+    map.remove('verification_count');
+    map.remove('upvoted_user_ids');
+    map.remove('resolve_votes_count');
+    map.remove('resolve_voted_user_ids');
+    map.remove('last_verified_at');
+    map.remove('parent_report_id');
+    map.remove('user_id');
     return map;
   }
 
@@ -217,6 +262,28 @@ class DamageReport {
       ];
     }
 
+    List<String> upvotedList = [];
+    final rawUpvoted = map['upvotedUserIds'] ?? map['upvoted_user_ids'];
+    if (rawUpvoted is String && rawUpvoted.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawUpvoted);
+        if (decoded is List) upvotedList = decoded.map((e) => e.toString()).toList();
+      } catch (_) {}
+    } else if (rawUpvoted is List) {
+      upvotedList = rawUpvoted.map((e) => e.toString()).toList();
+    }
+
+    List<String> resolveVotedList = [];
+    final rawResolveVoted = map['resolveVotedUserIds'] ?? map['resolve_voted_user_ids'];
+    if (rawResolveVoted is String && rawResolveVoted.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawResolveVoted);
+        if (decoded is List) resolveVotedList = decoded.map((e) => e.toString()).toList();
+      } catch (_) {}
+    } else if (rawResolveVoted is List) {
+      resolveVotedList = rawResolveVoted.map((e) => e.toString()).toList();
+    }
+
     return DamageReport(
       id: map['id']?.toString() ?? '',
       userId: map['userId'] as String? ?? map['user_id'] as String?,
@@ -247,10 +314,32 @@ class DamageReport {
       boundingBox: box,
       imageWidth: map['imageWidth'] as int?,
       imageHeight: map['imageHeight'] as int?,
+      verificationCount:
+          (map['verificationCount'] ?? map['verification_count'] as num?)
+                  ?.toInt() ??
+              1,
+      upvotedUserIds: upvotedList,
+      resolveVotesCount:
+          (map['resolveVotesCount'] ?? map['resolve_votes_count'] as num?)
+                  ?.toInt() ??
+              0,
+      resolveVotedUserIds: resolveVotedList,
+      lastVerifiedAt: DateTime.tryParse(map['lastVerifiedAt'] as String? ??
+              map['last_verified_at'] as String? ??
+              '') ??
+          DateTime.tryParse(map['timestamp'] as String? ??
+              map['created_at'] as String? ??
+              ''),
+      parentReportId:
+          (map['parentReportId'] ?? map['parent_report_id']) as String?,
     );
   }
 
+  bool get isPendingResolution =>
+      resolveVotesCount > 0 || status.toLowerCase() == 'pending_resolution';
+
   IconData get statusIcon {
+    if (isPendingResolution) return Icons.build_circle_outlined;
     switch (status.toLowerCase()) {
       case 'pending':
         return Icons.hourglass_empty;
@@ -266,6 +355,7 @@ class DamageReport {
   }
 
   Color get statusColor {
+    if (isPendingResolution) return Colors.amber;
     switch (status.toLowerCase()) {
       case 'pending':
         return Colors.grey;
@@ -416,6 +506,9 @@ class MapHazardItem {
   final bool isUserCapture;
   final DamageReport? sourceReport;
   final double distanceMeters;
+  final int verificationCount;
+  final int resolveVotesCount;
+  final String? parentReportId;
 
   const MapHazardItem({
     required this.id,
@@ -431,7 +524,15 @@ class MapHazardItem {
     this.isUserCapture = false,
     this.sourceReport,
     this.distanceMeters = 0.0,
+    this.verificationCount = 1,
+    this.resolveVotesCount = 0,
+    this.parentReportId,
   });
+
+  bool get isPendingResolution =>
+      resolveVotesCount > 0 ||
+      (sourceReport != null &&
+          sourceReport!.status.toLowerCase() == 'pending_resolution');
 
   MapHazardItem copyWithDistance(double dist) {
     return MapHazardItem(
@@ -448,6 +549,9 @@ class MapHazardItem {
       isUserCapture: isUserCapture,
       sourceReport: sourceReport,
       distanceMeters: dist,
+      verificationCount: verificationCount,
+      resolveVotesCount: resolveVotesCount,
+      parentReportId: parentReportId,
     );
   }
 }

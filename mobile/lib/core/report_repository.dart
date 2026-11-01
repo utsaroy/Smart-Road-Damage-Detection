@@ -5,7 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'database_service.dart';
 import 'models.dart';
 import 'auth_service.dart';
-import 'report_sync_service.dart';
+import 'sync_service.dart';
 
 /// Repository managing reports, alerts, user stats, and app settings.
 /// Uses in-memory state with ChangeNotifier for reactive UI updates across screens.
@@ -132,10 +132,42 @@ class ReportRepository extends ChangeNotifier {
     return 12742000 * math.asin(math.sqrt(math.max(0.0, a))); // 2 * R * 1000 m
   }
 
+  /// Finds existing active hazards within [thresholdMeters] (default 18m).
+  /// Used before saving a new capture to suggest verifying an existing hazard.
+  List<MapHazardItem> findNearbyHazards({
+    required double latitude,
+    required double longitude,
+    String? damageType,
+    double thresholdMeters = 18.0,
+  }) {
+    final all = getMapHazardItems(LatLng(latitude, longitude));
+    return all.where((item) {
+      if (item.sourceReport?.status.toLowerCase() == 'resolved') return false;
+      if (item.distanceMeters > thresholdMeters) return false;
+      if (damageType != null && damageType.isNotEmpty) {
+        final d1 = item.damageType.toLowerCase().replaceAll(' ', '');
+        final d2 = damageType.toLowerCase().replaceAll(' ', '');
+        if (!d1.contains(d2) && !d2.contains(d1)) {
+          final isCrack1 = d1.contains('crack');
+          final isCrack2 = d2.contains('crack');
+          final isPothole1 = d1.contains('pothole');
+          final isPothole2 = d2.contains('pothole');
+          if ((isCrack1 && isCrack2) || (isPothole1 && isPothole2)) {
+            // compatible types
+          } else {
+            return false;
+          }
+        }
+      }
+      return true;
+    }).toList();
+  }
+
   /// Returns unified map hazard items combining detected reports and active alerts,
   /// with live distances calculated from userLocation if provided.
+  /// Deduplicates reports within proximity so exactly ONE pin represents a physical defect.
   List<MapHazardItem> getMapHazardItems([LatLng? userLocation]) {
-    final items = <MapHazardItem>[];
+    final rawItems = <MapHazardItem>[];
     final seenReportIds = <String>{};
 
     final currentUserId = AuthService.instance.currentUser?.id;
@@ -171,7 +203,7 @@ class ReportRepository extends ChangeNotifier {
         );
       }
 
-      items.add(
+      rawItems.add(
         MapHazardItem(
           id: report.id,
           title: '${report.damageType} Detected',
@@ -186,6 +218,9 @@ class ReportRepository extends ChangeNotifier {
           isUserCapture: isUser,
           sourceReport: report,
           distanceMeters: dist,
+          verificationCount: report.verificationCount,
+          resolveVotesCount: report.resolveVotesCount,
+          parentReportId: report.parentReportId,
         ),
       );
     }
@@ -203,7 +238,7 @@ class ReportRepository extends ChangeNotifier {
           );
         }
 
-        items.add(
+        rawItems.add(
           MapHazardItem(
             id: alert.id,
             title: alert.title,
@@ -218,12 +253,66 @@ class ReportRepository extends ChangeNotifier {
             isUserCapture: false,
             sourceReport: null,
             distanceMeters: dist,
+            verificationCount: 1,
+            resolveVotesCount: 0,
           ),
         );
       }
     }
 
-    return items;
+    // 3. Proximity Clustering & Single-Pin Deduplication
+    final clustered = <MapHazardItem>[];
+    for (final item in rawItems) {
+      final matchIdx = clustered.indexWhere((c) {
+        if (item.parentReportId != null && item.parentReportId == c.id) return true;
+        if (c.parentReportId != null && c.parentReportId == item.id) return true;
+
+        final dist = distanceBetween(c.latitude, c.longitude, item.latitude, item.longitude);
+        if (dist <= 18.0) {
+          final t1 = c.damageType.toLowerCase();
+          final t2 = item.damageType.toLowerCase();
+          if (t1 == t2 ||
+              (t1.contains('pothole') && t2.contains('pothole')) ||
+              (t1.contains('crack') && t2.contains('crack'))) {
+            return true;
+          }
+        }
+        return false;
+      });
+
+      if (matchIdx == -1) {
+        clustered.add(item);
+      } else {
+        final target = clustered[matchIdx];
+        final combinedVerifications = target.verificationCount + item.verificationCount;
+        final combinedResolves = target.resolveVotesCount + item.resolveVotesCount;
+        final isUser = target.isUserCapture || item.isUserCapture;
+        final bestImage = (target.imagePath != null && target.imagePath!.isNotEmpty)
+            ? target.imagePath
+            : item.imagePath;
+
+        clustered[matchIdx] = MapHazardItem(
+          id: target.id,
+          title: target.title,
+          damageType: target.damageType,
+          severity: target.severity,
+          latitude: target.latitude,
+          longitude: target.longitude,
+          address: target.address,
+          timestamp: target.timestamp.isAfter(item.timestamp) ? target.timestamp : item.timestamp,
+          confidence: math.max(target.confidence, item.confidence),
+          imagePath: bestImage,
+          isUserCapture: isUser,
+          sourceReport: target.sourceReport ?? item.sourceReport,
+          distanceMeters: target.distanceMeters,
+          verificationCount: combinedVerifications,
+          resolveVotesCount: combinedResolves,
+          parentReportId: target.parentReportId,
+        );
+      }
+    }
+
+    return clustered;
   }
 
   /// Returns hazards & detections near user location within alert radius,
@@ -231,7 +320,6 @@ class ReportRepository extends ChangeNotifier {
   List<MapHazardItem> getNearbyHazards(LatLng userLocation) {
     final all = getMapHazardItems(userLocation);
     final filtered = all.where((item) {
-      // User's own captures are always included
       if (item.isUserCapture) return true;
       final matchesRadius = item.distanceMeters <= _alertRadius;
       if (_criticalOnlyAlerts) {
@@ -325,11 +413,6 @@ class ReportRepository extends ChangeNotifier {
       _recalculateStats();
       _isInitialized = true;
       notifyListeners();
-
-      // Initialize sync service and sync any offline pending captures
-      ReportSyncService.instance.init().then((_) {
-        ReportSyncService.instance.syncAllLocalReports();
-      });
     } catch (e) {
       debugPrint('[ReportRepository] Error initializing from database: $e');
     }
@@ -344,7 +427,8 @@ class ReportRepository extends ChangeNotifier {
         .where(
           (r) =>
               r.status.toLowerCase() == 'pending' ||
-              r.status.toLowerCase() == 'processing',
+              r.status.toLowerCase() == 'processing' ||
+              r.status.toLowerCase() == 'pending_resolution',
         )
         .length;
 
@@ -449,9 +533,72 @@ class ReportRepository extends ChangeNotifier {
     if (alert != null) {
       await DatabaseService.instance.insertAlert(alert);
     }
+  }
 
-    // Automatically sync with central website database in real time
-    ReportSyncService.instance.uploadDamageReport(report);
+  /// Upvotes / confirms that an existing hazard is still present.
+  /// Prevents double voting by checking [upvotedUserIds].
+  Future<bool> upvoteHazard(String hazardId, {String? userId, String? photoPath}) async {
+    final voterId = userId ??
+        AuthService.instance.currentUser?.id ??
+        AuthService.instance.displayName;
+
+    final idx = _reports.indexWhere((r) => r.id == hazardId);
+    if (idx != -1) {
+      final current = _reports[idx];
+      final currentVoters = List<String>.from(current.upvotedUserIds);
+      if (voterId.isNotEmpty && currentVoters.contains(voterId)) {
+        return false; // Already voted
+      }
+      if (voterId.isNotEmpty) currentVoters.add(voterId);
+
+      final updated = current.copyWith(
+        verificationCount: current.verificationCount + 1,
+        upvotedUserIds: currentVoters,
+        lastVerifiedAt: DateTime.now(),
+        imagePath: (current.imagePath == null || current.imagePath!.isEmpty)
+            ? photoPath
+            : current.imagePath,
+      );
+
+      _reports[idx] = updated;
+      notifyListeners();
+      await DatabaseService.instance.updateReport(updated);
+      SyncService.instance.syncReport(updated);
+      return true;
+    }
+    return false;
+  }
+
+  /// Casts a citizen vote that this hazard defect has been repaired/fixed.
+  /// Marks status as 'pending_resolution' for municipal authority confirmation.
+  Future<bool> voteResolveHazard(String hazardId, {String? userId}) async {
+    final voterId = userId ??
+        AuthService.instance.currentUser?.id ??
+        AuthService.instance.displayName;
+
+    final idx = _reports.indexWhere((r) => r.id == hazardId);
+    if (idx != -1) {
+      final current = _reports[idx];
+      final resolveVoters = List<String>.from(current.resolveVotedUserIds);
+      if (voterId.isNotEmpty && resolveVoters.contains(voterId)) {
+        return false; // Already voted resolved
+      }
+      if (voterId.isNotEmpty) resolveVoters.add(voterId);
+
+      final updated = current.copyWith(
+        resolveVotesCount: current.resolveVotesCount + 1,
+        resolveVotedUserIds: resolveVoters,
+        status: current.status.toLowerCase() == 'resolved' ? 'resolved' : 'pending_resolution',
+        lastVerifiedAt: DateTime.now(),
+      );
+
+      _reports[idx] = updated;
+      notifyListeners();
+      await DatabaseService.instance.updateReport(updated);
+      SyncService.instance.syncReport(updated);
+      return true;
+    }
+    return false;
   }
 
   Future<void> updateReport(DamageReport report) async {

@@ -6,9 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/theme.dart';
+import '../core/models.dart';
 import '../core/report_repository.dart';
 import '../core/detection_service.dart';
 import '../core/sync_service.dart';
+import '../core/locale_service.dart';
+import '../widgets/report_image.dart';
 
 /// Full-screen in-app camera capture and AI scanner HUD.
 class CameraCaptureScreen extends StatefulWidget {
@@ -261,13 +264,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           'camera',
         );
 
-        // Save report to repository and sync with cloud
-        await ReportRepository.instance.addReport(result.report);
-        SyncService.instance.syncNow();
-
-        if (mounted) {
-          Navigator.of(context).pop(result);
-        }
+        await _handlePostDetection(result);
       } else {
         debugPrint("Camera not found");
       }
@@ -314,13 +311,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           'gallery',
         );
 
-        // Save report to repository and sync with cloud
-        await ReportRepository.instance.addReport(result.report);
-        SyncService.instance.syncNow();
-
-        if (mounted) {
-          Navigator.of(context).pop(result);
-        }
+        await _handlePostDetection(result);
       }
     } catch (e) {
       debugPrint('Error analyzing gallery image: $e');
@@ -342,6 +333,370 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
         }
       }
     }
+  }
+
+  Future<void> _handlePostDetection(DetectionResult result) async {
+    final report = result.report;
+    final isNoDamage = report.damageType.toLowerCase().contains('no damage') ||
+        report.damageType.toLowerCase().contains('clear');
+
+    if (!isNoDamage) {
+      final nearby = ReportRepository.instance.findNearbyHazards(
+        latitude: report.latitude,
+        longitude: report.longitude,
+        damageType: report.damageType,
+        thresholdMeters: 18.0,
+      );
+
+      if (nearby.isNotEmpty && mounted) {
+        final existing = nearby.first;
+        final action = await _showDuplicateMatchSheet(report, existing);
+
+        if (action == 'confirm') {
+          // Upvote existing hazard
+          await ReportRepository.instance.upvoteHazard(
+            existing.id,
+            photoPath: report.imagePath,
+          );
+          // Save verification record linked to parent
+          final linkedReport = report.copyWith(parentReportId: existing.id);
+          await ReportRepository.instance.addReport(linkedReport);
+          SyncService.instance.syncNow();
+
+          if (mounted) {
+            Navigator.of(context).pop(DetectionResult(
+              report: linkedReport,
+              confidence: result.confidence,
+              isRealLocation: result.isRealLocation,
+              imageSource: result.imageSource,
+            ));
+          }
+          return;
+        } else if (action == 'resolve_vote') {
+          await ReportRepository.instance.voteResolveHazard(existing.id);
+          SyncService.instance.syncNow();
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(LocaleService.instance.t('resolve_vote_recorded')),
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+            Navigator.of(context).pop(result);
+          }
+          return;
+        }
+      }
+    }
+
+    // Default: Save new report & sync with Supabase
+    await ReportRepository.instance.addReport(report);
+    SyncService.instance.syncNow();
+
+    if (mounted) {
+      Navigator.of(context).pop(result);
+    }
+  }
+
+  Future<String?> _showDuplicateMatchSheet(
+    DamageReport newReport,
+    MapHazardItem existing,
+  ) {
+    final loc = LocaleService.instance;
+    final severityColor = AppTheme.getSeverityColor(existing.severity);
+    final distance = existing.distanceMeters.toInt();
+
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.borderMedium,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Title Header
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentAmber.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.warning_amber_rounded,
+                      color: AppTheme.accentAmber,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          loc.t('hazard_already_reported'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          loc.isBangla
+                              ? '${loc.toBengaliDigits(distance)} মিটার দূরে একটি ${loc.translateDamageType(existing.damageType)} পাওয়া গেছে'
+                              : 'A ${existing.damageType} was reported ${distance}m away',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // Comparison Cards Side-by-Side
+              Row(
+                children: [
+                  // Existing Hazard Card
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.chipBackground,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppTheme.borderLight),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: existing.imagePath != null && existing.imagePath!.isNotEmpty
+                                ? ReportImage(
+                                    imagePath: existing.imagePath,
+                                    width: double.infinity,
+                                    height: 80,
+                                  )
+                                : Container(
+                                    width: double.infinity,
+                                    height: 80,
+                                    color: severityColor.withValues(alpha: 0.12),
+                                    child: Icon(
+                                      AppTheme.getDamageTypeIcon(existing.damageType),
+                                      color: severityColor,
+                                      size: 32,
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            loc.isBangla ? 'পূর্ববর্তী রিপোর্ট' : 'Existing Report',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            loc.translateDamageType(existing.damageType),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: severityColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              loc.isBangla
+                                  ? '👍 ${loc.toBengaliDigits(existing.verificationCount)} জন নিশ্চিত'
+                                  : '👍 ${existing.verificationCount} verified',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: severityColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+
+                  // Your New Capture Card
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.chipBackground,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppTheme.obsidianBlack.withValues(alpha: 0.2),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: newReport.imagePath != null && newReport.imagePath!.isNotEmpty
+                                ? Image.file(
+                                    File(newReport.imagePath!),
+                                    width: double.infinity,
+                                    height: 80,
+                                    fit: BoxFit.cover,
+                                  )
+                                : Container(
+                                    width: double.infinity,
+                                    height: 80,
+                                    color: Colors.grey.shade200,
+                                    child: const Icon(Icons.camera_alt, color: Colors.grey),
+                                  ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            loc.isBangla ? 'আপনার নতুন ছবি' : 'Your New Capture',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            loc.translateDamageType(newReport.damageType),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              loc.isBangla
+                                  ? 'নিশ্চয়তা: ${loc.toBengaliDigits((newReport.confidenceScore * 100).toInt())}%'
+                                  : '${(newReport.confidenceScore * 100).toInt()}% Conf',
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.blueAccent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
+              // Button 1: Confirm Hazard (+1 Vote)
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () => Navigator.of(ctx).pop('confirm'),
+                  icon: const Icon(Icons.thumb_up_alt_rounded, size: 16),
+                  label: Text(
+                    loc.t('confirm_hazard_vote'),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.obsidianBlack,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // Button 2: No, This is a Different Hazard
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(ctx).pop('new'),
+                  icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+                  label: Text(
+                    loc.t('different_hazard'),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.textPrimary,
+                    side: const BorderSide(color: AppTheme.borderMedium),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+
+              // Button 3: Report as Fixed
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => Navigator.of(ctx).pop('resolve_vote'),
+                  icon: const Icon(Icons.build_circle_outlined, size: 15, color: AppTheme.severityLow),
+                  label: Text(
+                    loc.t('vote_as_fixed'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.severityLow,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override

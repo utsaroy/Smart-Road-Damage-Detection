@@ -207,6 +207,51 @@ void showHazardDetailSheet(
               ),
             ),
             const SizedBox(height: 14),
+            if (hazard.verificationCount > 1 || hazard.isPendingResolution) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: hazard.isPendingResolution
+                      ? Colors.amber.withValues(alpha: 0.15)
+                      : AppTheme.surfaceDark,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: hazard.isPendingResolution ? Colors.amber : AppTheme.borderDark,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      hazard.isPendingResolution
+                          ? Icons.build_circle_outlined
+                          : Icons.people_outline_rounded,
+                      size: 15,
+                      color: hazard.isPendingResolution
+                          ? Colors.orange
+                          : AppTheme.accentAmber,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        hazard.isPendingResolution
+                            ? loc.t('pending_resolution_badge')
+                            : (loc.isBangla
+                                ? '${loc.toBengaliDigits(hazard.verificationCount)} জন নাগরিক নিশ্চিত করেছেন'
+                                : '${hazard.verificationCount} community confirmations'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: hazard.isPendingResolution
+                              ? Colors.deepOrange
+                              : Colors.white70,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             Text(
               loc.isBangla
                   ? 'চালকের পরামর্শ: গতি কমান এবং নিরাপদ দূরত্ব বজায় রাখুন। রাস্তার অসমতার দিকে খেয়াল রাখুন।'
@@ -216,7 +261,79 @@ void showHazardDetailSheet(
                 fontSize: 11,
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.thumb_up_alt_outlined, size: 14),
+                    label: Text(
+                      loc.t('still_here_confirm'),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: AppTheme.borderDark),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () async {
+                      final ok = await ReportRepository.instance.upvoteHazard(hazard.id);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(ok
+                                ? (loc.isBangla ? 'ঝুঁকি নিশ্চিত করা হয়েছে!' : 'Hazard confirmed! Vote added.')
+                                : loc.t('already_voted_hazard')),
+                            duration: const Duration(seconds: 2),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        if (ok) Navigator.pop(context);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.build_circle_outlined, size: 14),
+                    label: Text(
+                      loc.t('vote_as_fixed'),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.severityLow,
+                      side: const BorderSide(color: AppTheme.severityLow),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () async {
+                      final ok = await ReportRepository.instance.voteResolveHazard(hazard.id);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(ok
+                                ? loc.t('resolve_vote_recorded')
+                                : loc.t('already_voted_resolve')),
+                            duration: const Duration(seconds: 3),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        if (ok) Navigator.pop(context);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
@@ -398,6 +515,51 @@ void showReportDetailSheet(
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 10),
+
+                // Community Verification & Repair Badge
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: report.isPendingResolution
+                        ? Colors.amber.withValues(alpha: 0.12)
+                        : AppTheme.chipBackground,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: report.isPendingResolution ? Colors.amber : AppTheme.borderLight,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        report.isPendingResolution
+                            ? Icons.build_circle_outlined
+                            : Icons.people_outline_rounded,
+                        size: 15,
+                        color: report.isPendingResolution
+                            ? Colors.deepOrange
+                            : AppTheme.accentAmber,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          report.isPendingResolution
+                              ? loc.t('pending_resolution_badge')
+                              : (loc.isBangla
+                                  ? '${loc.toBengaliDigits(report.verificationCount)} জন নাগরিক নিশ্চিত করেছেন'
+                                  : '${report.verificationCount} community confirmations'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: report.isPendingResolution
+                                ? Colors.deepOrange
+                                : AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
 
@@ -744,6 +906,80 @@ void showReportDetailSheet(
                   ),
                   const SizedBox(height: 18),
                 ],
+
+                // Community Voting Row
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.thumb_up_alt_outlined, size: 14),
+                        label: Text(
+                          loc.t('still_here_confirm'),
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.obsidianBlack,
+                          side: const BorderSide(color: AppTheme.borderMedium),
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () async {
+                          final ok = await ReportRepository.instance.upvoteHazard(report.id);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(ok
+                                    ? (loc.isBangla ? 'ঝুঁকি নিশ্চিত করা হয়েছে!' : 'Hazard confirmed! Vote added.')
+                                    : loc.t('already_voted_hazard')),
+                                duration: const Duration(seconds: 2),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                            if (ok) Navigator.pop(context);
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.build_circle_outlined, size: 14),
+                        label: Text(
+                          loc.t('vote_as_fixed'),
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.severityLow,
+                          side: const BorderSide(color: AppTheme.severityLow),
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () async {
+                          final ok = await ReportRepository.instance.voteResolveHazard(report.id);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(ok
+                                    ? loc.t('resolve_vote_recorded')
+                                    : loc.t('already_voted_resolve')),
+                                duration: const Duration(seconds: 3),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                            if (ok) Navigator.pop(context);
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
 
                 // Action Buttons: Reopen/Resolve & Show on Map
                 Row(

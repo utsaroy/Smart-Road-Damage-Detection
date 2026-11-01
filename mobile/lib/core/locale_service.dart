@@ -251,6 +251,19 @@ class LocaleService extends ChangeNotifier {
     'my_gps_location': 'My GPS Location',
     'map_style_tooltip': 'Map Style',
 
+    // Community Verification & Voting
+    'hazard_already_reported': 'Existing Hazard Nearby',
+    'hazard_nearby_sub': 'An identical hazard was already reported nearby.',
+    'confirm_hazard_vote': 'Confirm Hazard (+1 Vote)',
+    'different_hazard': 'New Distinct Hazard',
+    'vote_as_fixed': 'Report as Fixed / Repaired',
+    'verified_by_count': 'Community Confirmations',
+    'still_here_confirm': 'Still Here (+1)',
+    'already_voted_hazard': 'You have already confirmed this hazard',
+    'already_voted_resolve': 'You have already voted this repaired',
+    'resolve_vote_recorded': 'Resolution vote recorded! Awaiting authority review.',
+    'pending_resolution_badge': 'Repair Reported • Awaiting Authority',
+
     // Profile & Settings
     'profile_title': 'Profile & Settings',
     'language_setting': 'App Language',
@@ -348,6 +361,19 @@ class LocaleService extends ChangeNotifier {
     'live_hazard_map': 'লাইভ ঝুঁকি মানচিত্র',
     'my_gps_location': 'আমার জিপিএস অবস্থান',
     'map_style_tooltip': 'মানচিত্রের ধরন',
+
+    // Community Verification & Voting
+    'hazard_already_reported': 'কাছাকাছি ইতিমধ্যে ঝুঁকি রয়েছে',
+    'hazard_nearby_sub': 'কাছাকাছি একই ধরনের একটি ঝুঁকি ইতিমধ্যে রিপোর্ট করা হয়েছে।',
+    'confirm_hazard_vote': 'ঝুঁকি নিশ্চিত করুন (+১ ভোট)',
+    'different_hazard': 'আলাদা নতুন ঝুঁকি',
+    'vote_as_fixed': 'মেরামত হয়েছে রিপোর্ট করুন',
+    'verified_by_count': 'কমিউনিটি নিশ্চিতকরণ',
+    'still_here_confirm': 'এখনও আছে (+১)',
+    'already_voted_hazard': 'আপনি ইতিমধ্যে এই ঝুঁকিটি নিশ্চিত করেছেন',
+    'already_voted_resolve': 'আপনি ইতিমধ্যে মেরামতের পক্ষে ভোট দিয়েছেন',
+    'resolve_vote_recorded': 'মেরামত ভোট জমা হয়েছে! কর্তৃপক্ষের অনুমোদনের অপেক্ষায়।',
+    'pending_resolution_badge': 'মেরামত রিপোর্টকৃত • কর্তৃপক্ষের অপেক্ষায়',
 
     // Profile & Settings
     'profile_title': 'প্রোফাইল ও সেটিংস',
