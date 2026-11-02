@@ -37,6 +37,18 @@ class ReportRepository extends ChangeNotifier {
 
   // Getters
   List<DamageReport> get reports => List.unmodifiable(_reports);
+
+  DamageReport? getReportById(String id) {
+    try {
+      final cleanId = id.startsWith('HZD-') ? id.substring(4) : id;
+      return _reports.firstWhere(
+        (r) => r.id == id || r.id == cleanId || 'HZD-${r.id}' == id,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   List<HazardAlert> get alerts => List.unmodifiable(_alerts);
   UserStats get stats => _stats;
 
@@ -74,12 +86,25 @@ class ReportRepository extends ChangeNotifier {
     }).toList();
   }
 
-  List<DamageReport> get detectedReports =>
-      _reports.where((r) => r.status.toLowerCase() != 'pending').toList();
+  /// Returns whether a defect label represents a clean/safe road rather than an actual hazard.
+  static bool isNoDamageType(String damageType) {
+    final lower = damageType.trim().toLowerCase();
+    return lower.contains('no damage') ||
+        lower.contains('clear road') ||
+        lower == 'none' ||
+        lower == 'safe' ||
+        lower.contains('no_damage');
+  }
+
+  List<DamageReport> get detectedReports => _reports
+      .where((r) =>
+          r.status.toLowerCase() != 'pending' && !isNoDamageType(r.damageType))
+      .toList();
 
   List<HazardAlert> get alertsInRadius {
     return _alerts.where((a) {
       if (a.distanceMeters <= 0) return false;
+      if (isNoDamageType(a.damageType)) return false;
       final matchesRadius = a.distanceMeters <= _alertRadius;
       if (_criticalOnlyAlerts) {
         return matchesRadius && (a.severity == 'Critical' || a.severity == 'High');
@@ -95,6 +120,9 @@ class ReportRepository extends ChangeNotifier {
 
     final all = getMapHazardItems(userLocation);
     final inRadius = all.where((item) {
+      // Clean roads or non-hazards must never trigger alerts
+      if (isNoDamageType(item.damageType)) return false;
+
       // Must not be resolved
       if (item.sourceReport?.status.toLowerCase() == 'resolved') return false;
 
@@ -227,6 +255,7 @@ class ReportRepository extends ChangeNotifier {
 
     // 2. Add alerts that are not already from reports
     for (final alert in _alerts) {
+      if (isNoDamageType(alert.damageType)) continue;
       if (!seenReportIds.contains(alert.id)) {
         double dist = alert.distanceMeters;
         if (userLocation != null) {
@@ -284,12 +313,20 @@ class ReportRepository extends ChangeNotifier {
         clustered.add(item);
       } else {
         final target = clustered[matchIdx];
-        final combinedVerifications = target.verificationCount + item.verificationCount;
-        final combinedResolves = target.resolveVotesCount + item.resolveVotesCount;
+        // Accurate vote count: take true maximum rather than blind addition,
+        // avoiding artificial vote inflation from linked duplicate captures and synthesized alerts.
+        final finalVerifications = math.max(target.verificationCount, item.verificationCount);
+        final finalResolves = math.max(target.resolveVotesCount, item.resolveVotesCount);
         final isUser = target.isUserCapture || item.isUserCapture;
         final bestImage = (target.imagePath != null && target.imagePath!.isNotEmpty)
             ? target.imagePath
             : item.imagePath;
+
+        final baseSource = target.sourceReport ?? item.sourceReport;
+        final bestSourceReport = baseSource?.copyWith(
+          verificationCount: finalVerifications,
+          resolveVotesCount: finalResolves,
+        );
 
         clustered[matchIdx] = MapHazardItem(
           id: target.id,
@@ -303,10 +340,10 @@ class ReportRepository extends ChangeNotifier {
           confidence: math.max(target.confidence, item.confidence),
           imagePath: bestImage,
           isUserCapture: isUser,
-          sourceReport: target.sourceReport ?? item.sourceReport,
+          sourceReport: bestSourceReport,
           distanceMeters: target.distanceMeters,
-          verificationCount: combinedVerifications,
-          resolveVotesCount: combinedResolves,
+          verificationCount: finalVerifications,
+          resolveVotesCount: finalResolves,
           parentReportId: target.parentReportId,
         );
       }
@@ -542,7 +579,38 @@ class ReportRepository extends ChangeNotifier {
         AuthService.instance.currentUser?.id ??
         AuthService.instance.displayName;
 
-    final idx = _reports.indexWhere((r) => r.id == hazardId);
+    final cleanId = hazardId.startsWith('HZD-') ? hazardId.substring(4) : hazardId;
+    var idx = _reports.indexWhere(
+      (r) => r.id == hazardId || r.id == cleanId || 'HZD-${r.id}' == hazardId,
+    );
+
+    if (idx == -1) {
+      // If hazardId is only in _alerts, promote to _reports so voting persists
+      final alertIdx = _alerts.indexWhere(
+        (a) => a.id == hazardId || a.id == cleanId || a.id == 'HZD-$cleanId',
+      );
+      if (alertIdx != -1) {
+        final alert = _alerts[alertIdx];
+        final synthesized = DamageReport(
+          id: alert.id.startsWith('HZD-') ? alert.id.substring(4) : alert.id,
+          damageType: alert.damageType,
+          severity: alert.severity,
+          latitude: alert.latitude,
+          longitude: alert.longitude,
+          address: alert.address,
+          timestamp: alert.lastReported,
+          status: 'detected',
+          confidenceScore: 0.90,
+          reportedBy: 'Community',
+          verificationCount: 1,
+          resolveVotesCount: 0,
+        );
+        _reports.add(synthesized);
+        await DatabaseService.instance.insertReport(synthesized);
+        idx = _reports.length - 1;
+      }
+    }
+
     if (idx != -1) {
       final current = _reports[idx];
       final currentVoters = List<String>.from(current.upvotedUserIds);
@@ -576,7 +644,37 @@ class ReportRepository extends ChangeNotifier {
         AuthService.instance.currentUser?.id ??
         AuthService.instance.displayName;
 
-    final idx = _reports.indexWhere((r) => r.id == hazardId);
+    final cleanId = hazardId.startsWith('HZD-') ? hazardId.substring(4) : hazardId;
+    var idx = _reports.indexWhere(
+      (r) => r.id == hazardId || r.id == cleanId || 'HZD-${r.id}' == hazardId,
+    );
+
+    if (idx == -1) {
+      final alertIdx = _alerts.indexWhere(
+        (a) => a.id == hazardId || a.id == cleanId || a.id == 'HZD-$cleanId',
+      );
+      if (alertIdx != -1) {
+        final alert = _alerts[alertIdx];
+        final synthesized = DamageReport(
+          id: alert.id.startsWith('HZD-') ? alert.id.substring(4) : alert.id,
+          damageType: alert.damageType,
+          severity: alert.severity,
+          latitude: alert.latitude,
+          longitude: alert.longitude,
+          address: alert.address,
+          timestamp: alert.lastReported,
+          status: 'detected',
+          confidenceScore: 0.90,
+          reportedBy: 'Community',
+          verificationCount: 1,
+          resolveVotesCount: 0,
+        );
+        _reports.add(synthesized);
+        await DatabaseService.instance.insertReport(synthesized);
+        idx = _reports.length - 1;
+      }
+    }
+
     if (idx != -1) {
       final current = _reports[idx];
       final resolveVoters = List<String>.from(current.resolveVotedUserIds);

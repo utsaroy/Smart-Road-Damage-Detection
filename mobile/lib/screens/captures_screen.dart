@@ -11,7 +11,8 @@ import '../core/sync_service.dart';
 import '../core/locale_service.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/report_image.dart';
-import '../widgets/hazard_detail_sheet.dart';
+// Migrated to HazardDetailScreen
+import 'hazard_detail_screen.dart';
 
 /// Captures screen — lists all damage capture history and detailed inspection views.
 class CapturesScreen extends StatefulWidget {
@@ -468,7 +469,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
     final showStatusBadge = report.status.toLowerCase() != 'detected';
 
     return GestureDetector(
-      onTap: () => showReportDetailSheet(context, report),
+      onTap: () => _showReportDetailModal(report),
       behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -543,12 +544,12 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (showStatusBadge)
+                      if (showStatusBadge) ...[
+                        const SizedBox(width: 6),
                         Container(
-                          margin: const EdgeInsets.only(left: 6),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2.5,
+                            horizontal: 6,
+                            vertical: 2,
                           ),
                           decoration: BoxDecoration(
                             color: report.statusColor.withValues(alpha: 0.12),
@@ -579,6 +580,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             ],
                           ),
                         ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 3),
@@ -592,7 +594,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Container(
                         width: 3,
                         height: 3,
@@ -601,7 +603,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           color: AppTheme.textMuted,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Text(
                         loc.translateSeverity(report.severity),
                         style: TextStyle(
@@ -610,70 +612,8 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (report.verificationCount > 1) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 3,
-                          height: 3,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          loc.isBangla
-                              ? '👍 ${loc.toBengaliDigits(report.verificationCount)}'
-                              : '👍 ${report.verificationCount}',
-                          style: const TextStyle(
-                            color: AppTheme.textPrimary,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                      if (report.hasMultipleDefects) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 3,
-                          height: 3,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.accentOrange.withValues(
-                              alpha: 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: AppTheme.accentOrange.withValues(
-                                alpha: 0.3,
-                              ),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Text(
-                            loc.isBangla
-                                ? '${loc.toBengaliDigits(report.defectCount)}টি ঝুঁকি'
-                                : '${report.defectCount} Hazards',
-                            style: const TextStyle(
-                              color: AppTheme.accentOrange,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
                       if (displayAddress != null) ...[
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Container(
                           width: 3,
                           height: 3,
@@ -682,7 +622,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             color: AppTheme.textMuted,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             displayAddress,
@@ -698,6 +638,62 @@ class _CapturesScreenState extends State<CapturesScreen> {
                       ],
                     ],
                   ),
+                  if (report.verificationCount > 1 || report.hasMultipleDefects) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (report.verificationCount > 1)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: AppTheme.obsidianBlack.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              loc.isBangla
+                                  ? '👍 ${loc.toBengaliDigits(report.verificationCount)} জন নিশ্চিত'
+                                  : '👍 ${report.verificationCount} verified',
+                              style: const TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        if (report.hasMultipleDefects)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.accentOrange.withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: AppTheme.accentOrange.withValues(
+                                  alpha: 0.3,
+                                ),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              loc.isBangla
+                                  ? '${loc.toBengaliDigits(report.defectCount)}টি ঝুঁকি'
+                                  : '${report.defectCount} Hazards',
+                              style: const TextStyle(
+                                color: AppTheme.accentOrange,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -716,10 +712,11 @@ class _CapturesScreenState extends State<CapturesScreen> {
   }
 
   // Note: Detail sheet is provided by showReportDetailSheet in hazard_detail_sheet.dart
-  void _showReportDetailModal(
-    DamageReport report, {
-    bool isNewCapture = false,
-  }) {
-    showReportDetailSheet(context, report, isNewCapture: isNewCapture);
+  void _showReportDetailModal(DamageReport report) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (ctx) => HazardDetailScreen(report: report),
+      ),
+    );
   }
 }

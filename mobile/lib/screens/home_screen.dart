@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 
 import '../core/theme.dart';
@@ -19,7 +20,8 @@ import '../core/locale_service.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/heading_cone_painter.dart';
 import '../widgets/report_image.dart';
-import '../widgets/hazard_detail_sheet.dart';
+// Migrated to HazardDetailScreen
+import 'hazard_detail_screen.dart';
 import 'full_screen_map.dart';
 import 'profile_screen.dart';
 
@@ -131,7 +133,10 @@ class _HomeScreenState extends State<HomeScreen>
           if (mounted) {
             _checkNotificationPermission().then((_) {
               if (mounted) {
-                _checkProximityHazards(_userLocation, ReportRepository.instance);
+                _checkProximityHazards(
+                  _userLocation,
+                  ReportRepository.instance,
+                );
               }
             });
           }
@@ -140,13 +145,17 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _checkProximityHazards(LatLng userLoc, ReportRepository repo) async {
+  Future<void> _checkProximityHazards(
+    LatLng userLoc,
+    ReportRepository repo,
+  ) async {
     if (!repo.radarActive) return;
 
     final alerts = repo.getAlertsNearLocation(userLoc);
     if (alerts.isEmpty) return;
 
     final closest = alerts.first;
+    if (ReportRepository.isNoDamageType(closest.damageType)) return;
 
     final now = DateTime.now();
     if (_lastAlertedHazardId != closest.id ||
@@ -167,7 +176,8 @@ class _HomeScreenState extends State<HomeScreen>
               vibrate: repo.vibrationEnabled,
               notification: false,
               title: '${closest.severity} ${closest.damageType} Alert',
-              message: '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} away',
+              message:
+                  '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} away',
             );
             return;
           }
@@ -179,7 +189,8 @@ class _HomeScreenState extends State<HomeScreen>
         vibrate: repo.vibrationEnabled,
         notification: repo.pushNotificationsEnabled,
         title: '${closest.severity} ${closest.damageType} Alert',
-        message: '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} away',
+        message:
+            '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} away',
       );
     }
   }
@@ -265,224 +276,249 @@ class _HomeScreenState extends State<HomeScreen>
                 parent: BouncingScrollPhysics(),
               ),
               slivers: [
-              // Top Header with Date, Title, Search and Profile
-              SliverToBoxAdapter(
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 14, 22, 6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 3),
-                            Text(
-                              LocaleService.instance.appName,
-                              style: const TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.textPrimary,
-                                letterSpacing: -0.8,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            // Language Toggle Button (Switches between English and বাংলা)
-                            GestureDetector(
-                              onTap: () async {
-                                HapticFeedback.selectionClick();
-                                await LocaleService.instance.toggleLanguage();
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        LocaleService.instance.isBangla
-                                            ? 'ভাষা পরিবর্তন করা হয়েছে: বাংলা'
-                                            : 'Language switched to English',
-                                      ),
-                                      duration: const Duration(milliseconds: 1400),
-                                      behavior: SnackBarBehavior.floating,
-                                    ),
-                                  );
-                                }
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white,
-                                  border: Border.all(
-                                    color: LocaleService.instance.isBangla
-                                        ? AppTheme.jellyPurpleColor
-                                        : AppTheme.borderLight,
-                                    width: LocaleService.instance.isBangla ? 1.6 : 1.2,
-                                  ),
-                                  boxShadow: AppTheme.cardShadow,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    LocaleService.instance.isBangla ? 'EN' : 'বাং',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w800,
-                                      color: LocaleService.instance.isBangla
-                                          ? AppTheme.jellyPurpleColor
-                                          : AppTheme.textPrimary,
-                                      letterSpacing: -0.2,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            // Circular Profile Button
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => const ProfileScreen(),
-                                  ),
-                                );
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white,
-                                  border: Border.all(
-                                    color: AppTheme.borderLight,
-                                    width: 1.2,
-                                  ),
-                                  boxShadow: AppTheme.cardShadow,
-                                ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.person_outline_rounded,
-                                    size: 21,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 6),
-
-                      // Live Map Preview Card
-                      _buildMapPreviewCard(repo, mapHazards, userCaptureCount),
-                      const SizedBox(height: 20),
-
-                      // "Nearby Hazards" Section Header
-                      Row(
+                // Top Header with Date, Title, Search and Profile
+                SliverToBoxAdapter(
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 14, 22, 6),
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 3),
+                              Text(
+                                LocaleService.instance.appName,
+                                style: const TextStyle(
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppTheme.textPrimary,
+                                  letterSpacing: -0.8,
+                                ),
+                              ),
+                            ],
+                          ),
                           Row(
                             children: [
-                              Text(
-                                LocaleService.instance.t('nearby_hazards'),
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppTheme.textPrimary,
-                                  letterSpacing: -0.4,
+                              // Language Toggle Button (Switches between English and বাংলা)
+                              GestureDetector(
+                                onTap: () async {
+                                  HapticFeedback.selectionClick();
+                                  await LocaleService.instance.toggleLanguage();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          LocaleService.instance.isBangla
+                                              ? 'ভাষা পরিবর্তন করা হয়েছে: বাংলা'
+                                              : 'Language switched to English',
+                                          style: LocaleService.instance.isBangla
+                                              ? GoogleFonts.tiroBangla(
+                                                  color: Colors.white,
+                                                )
+                                              : null,
+                                        ),
+                                        duration: const Duration(
+                                          milliseconds: 1400,
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                },
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Colors.white,
+                                    border: Border.all(
+                                      color: AppTheme.borderLight,
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: AppTheme.cardShadow,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      LocaleService.instance.isBangla
+                                          ? 'EN'
+                                          : 'বাং',
+                                      style: GoogleFonts.tiroBangla(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.textPrimary,
+                                        letterSpacing: -0.2,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.obsidianBlack.withValues(
-                                    alpha: 0.08,
+                              const SizedBox(width: 10),
+                              // Circular Profile Button
+                              GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const ProfileScreen(),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Colors.white,
+                                    border: Border.all(
+                                      color: AppTheme.borderLight,
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: AppTheme.cardShadow,
                                   ),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  LocaleService.instance.toBengaliDigits(displayedHazards.length),
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppTheme.obsidianBlack,
+                                  child: const Center(
+                                    child: Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 21,
+                                      color: AppTheme.textPrimary,
+                                    ),
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                          GestureDetector(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              _openFullScreenMap();
-                            },
-                            child: Text(
-                              LocaleService.instance.isBangla ? 'মানচিত্রে দেখুন' : 'View on map',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-
-                      // Quick Category / Filter Pill Chips
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          children: [
-                            _buildPillChip('All', LocaleService.instance.t('filter_all')),
-                            _buildPillChip('Potholes', LocaleService.instance.t('filter_pothole')),
-                            _buildPillChip('Cracks', LocaleService.instance.t('filter_crack')),
-                            _buildPillChip('Critical', LocaleService.instance.t('filter_critical')),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Nearby Hazards list
-                      if (displayedHazards.isEmpty)
-                        _buildEmptyHazardsState(repo)
-                      else
-                        ...displayedHazards.map(
-                          (hazard) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _buildHazardCard(hazard),
-                          ),
-                        ),
-
-                      const SizedBox(height: 110),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 6),
+
+                        // Live Map Preview Card
+                        _buildMapPreviewCard(
+                          repo,
+                          mapHazards,
+                          userCaptureCount,
+                        ),
+                        const SizedBox(height: 20),
+
+                        // "Nearby Hazards" Section Header
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  LocaleService.instance.t('nearby_hazards'),
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.textPrimary,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.obsidianBlack.withValues(
+                                      alpha: 0.08,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    LocaleService.instance.toBengaliDigits(
+                                      displayedHazards.length,
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.obsidianBlack,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                _openFullScreenMap();
+                              },
+                              child: Text(
+                                LocaleService.instance.isBangla
+                                    ? 'মানচিত্রে দেখুন'
+                                    : 'View on map',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Quick Category / Filter Pill Chips
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          child: Row(
+                            children: [
+                              _buildPillChip(
+                                'All',
+                                LocaleService.instance.t('filter_all'),
+                              ),
+                              _buildPillChip(
+                                'Potholes',
+                                LocaleService.instance.t('filter_pothole'),
+                              ),
+                              _buildPillChip(
+                                'Cracks',
+                                LocaleService.instance.t('filter_crack'),
+                              ),
+                              _buildPillChip(
+                                'Critical',
+                                LocaleService.instance.t('filter_critical'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Nearby Hazards list
+                        if (displayedHazards.isEmpty)
+                          _buildEmptyHazardsState(repo)
+                        else
+                          ...displayedHazards.map(
+                            (hazard) => Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _buildHazardCard(hazard),
+                            ),
+                          ),
+
+                        const SizedBox(height: 110),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      );
+        );
       },
     );
   }
@@ -811,22 +847,22 @@ class _HomeScreenState extends State<HomeScreen>
                             size: 12,
                             color: repo.radarActive
                                 ? (hasHazardInRadius
-                                    ? alertColor
-                                    : AppTheme.jellyPurpleColor)
+                                      ? alertColor
+                                      : AppTheme.jellyPurpleColor)
                                 : AppTheme.textMuted,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             repo.radarActive
                                 ? (hasHazardInRadius
-                                    ? '${inRadiusHazards.length} in ${repo.alertRadius.toInt()}m'
-                                    : 'Radar: ${repo.alertRadius.toInt()}m')
+                                      ? '${inRadiusHazards.length} in ${repo.alertRadius.toInt()}m'
+                                      : 'Radar: ${repo.alertRadius.toInt()}m')
                                 : 'Radar: OFF',
                             style: TextStyle(
                               color: repo.radarActive
                                   ? (hasHazardInRadius
-                                      ? alertColor
-                                      : AppTheme.textPrimary)
+                                        ? alertColor
+                                        : AppTheme.textPrimary)
                                   : AppTheme.textMuted,
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
@@ -915,7 +951,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _buildHazardCard(MapHazardItem hazard) {
     final severityColor = AppTheme.getSeverityColor(hazard.severity);
-    final hasImage = hazard.imagePath != null &&
+    final hasImage =
+        hazard.imagePath != null &&
         hazard.imagePath!.isNotEmpty &&
         (hazard.imagePath!.startsWith('http') ||
             File(hazard.imagePath!).existsSync());
@@ -990,8 +1027,12 @@ class _HomeScreenState extends State<HomeScreen>
                       Expanded(
                         child: Text(
                           hazard.title.isNotEmpty
-                              ? LocaleService.instance.translateDamageType(hazard.title)
-                              : LocaleService.instance.translateDamageType(hazard.damageType),
+                              ? LocaleService.instance.translateDamageType(
+                                  hazard.title,
+                                )
+                              : LocaleService.instance.translateDamageType(
+                                  hazard.damageType,
+                                ),
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 14.5,
@@ -1025,7 +1066,9 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        LocaleService.instance.translateSeverity(hazard.severity),
+                        LocaleService.instance.translateSeverity(
+                          hazard.severity,
+                        ),
                         style: TextStyle(
                           color: severityColor,
                           fontSize: 11,
@@ -1043,7 +1086,9 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        LocaleService.instance.formatDistance(hazard.distanceMeters),
+                        LocaleService.instance.formatDistance(
+                          hazard.distanceMeters,
+                        ),
                         style: const TextStyle(
                           color: AppTheme.textMuted,
                           fontSize: 11,
@@ -1069,8 +1114,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildEmptyHazardsState(ReportRepository repo) {
+    final isBn = LocaleService.instance.isBangla;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 20, vertical: isBn ? 26 : 22),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
@@ -1081,48 +1128,71 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           Icon(
             Icons.check_circle_outline_rounded,
-            size: 38,
+            size: isBn ? 42 : 38,
             color: AppTheme.severityLow.withValues(alpha: 0.85),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(
-            LocaleService.instance.isBangla
-                ? 'রাস্তা ঝুঁকিমুক্ত'
-                : 'Road Clear in Radius',
-            style: const TextStyle(
-              color: AppTheme.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
+            isBn ? 'রাস্তা সম্পূর্ণ ঝুঁকিমুক্ত' : 'Road Clear in Radius',
+            style: isBn
+                ? GoogleFonts.tiroBangla(
+                    color: AppTheme.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  )
+                : const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              isBn
+                  ? '${LocaleService.instance.toBengaliDigits(repo.alertRadius.toInt())} মিটারের মধ্যে কোনো সক্রিয় ঝুঁকি নেই। স্ক্যান করতে রেডিয়াস বাড়ান অথবা ক্যামেরা ব্যবহার করুন।'
+                  : 'No active hazards within ${repo.alertRadius.toInt()}m. Expand radius or take a camera capture to scan the road.',
+              textAlign: TextAlign.center,
+              style: isBn
+                  ? GoogleFonts.tiroBangla(
+                      color: AppTheme.textSecondary,
+                      fontSize: 13.5,
+                      height: 1.5,
+                    )
+                  : const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            LocaleService.instance.isBangla
-                ? '${LocaleService.instance.toBengaliDigits(repo.alertRadius.toInt())} মিটারের মধ্যে কোনো ঝুঁকি নেই। নিরাপদ থাকুন!'
-                : 'No active hazards within ${repo.alertRadius.toInt()}m. Expand radius or take a camera capture to scan the road.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
-              fontSize: 12,
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Wrap(
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 10,
-            runSpacing: 8,
+            runSpacing: 10,
             children: [
               OutlinedButton.icon(
-                icon: const Icon(Icons.zoom_out_map_rounded, size: 14),
-                label: const Text('Expand to 500m'),
+                icon: const Icon(Icons.zoom_out_map_rounded, size: 15),
+                label: Text(
+                  isBn
+                      ? '${LocaleService.instance.toBengaliDigits(500)} মিটারে বাড়ান'
+                      : 'Expand to 500m',
+                  style: isBn
+                      ? GoogleFonts.tiroBangla(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : const TextStyle(fontSize: 12),
+                ),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppTheme.obsidianBlack,
                   side: const BorderSide(color: AppTheme.borderMedium),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
+                    horizontal: 16,
+                    vertical: 10,
                   ),
                   visualDensity: VisualDensity.compact,
                   shape: RoundedRectangleBorder(
@@ -1132,15 +1202,23 @@ class _HomeScreenState extends State<HomeScreen>
                 onPressed: () => repo.setAlertRadius(500),
               ),
               ElevatedButton.icon(
-                icon: const Icon(Icons.map_outlined, size: 14),
-                label: const Text('Open Map'),
+                icon: const Icon(Icons.map_outlined, size: 15),
+                label: Text(
+                  isBn ? 'মানচিত্রে দেখুন' : 'Open Map',
+                  style: isBn
+                      ? GoogleFonts.tiroBangla(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : const TextStyle(fontSize: 12),
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.obsidianBlack,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+                    horizontal: 18,
+                    vertical: 10,
                   ),
                   visualDensity: VisualDensity.compact,
                   shape: RoundedRectangleBorder(
@@ -1157,6 +1235,11 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _showHazardDetailDialog(MapHazardItem hazard) {
-    showHazardDetailSheet(context, hazard);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (ctx) =>
+            HazardDetailScreen(report: hazard.sourceReport, hazardItem: hazard),
+      ),
+    );
   }
 }

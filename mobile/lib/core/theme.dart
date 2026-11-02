@@ -269,6 +269,8 @@ class AppTheme {
     }
   }
 
+  static Color getDamageColor(String type) => getDamageTypeColor(type);
+
   static IconData getDamageTypeIcon(String type) {
     switch (type.toLowerCase()) {
       case 'pothole':

@@ -15,7 +15,8 @@ import '../core/location_service.dart';
 import '../core/compass_service.dart';
 import '../widgets/heading_cone_painter.dart';
 import '../widgets/report_image.dart';
-import '../widgets/hazard_detail_sheet.dart';
+// Migrated to HazardDetailScreen
+import 'hazard_detail_screen.dart';
 import '../core/locale_service.dart';
 
 /// Full screen interactive hazard map screen displaying all detected road damages,
@@ -515,14 +516,24 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                 ),
               ),
 
-              // Selected Detection Detail Card at the Bottom
-              if (_selectedItem != null)
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 24,
-                  child: _buildSelectedItemCard(_selectedItem!),
-                ),
+              // Selected Detection Detail Card at the Bottom (Live reactive item lookup)
+              if (_selectedItem != null) ...[
+                () {
+                  final liveSelectedItem = allItems.firstWhere(
+                    (it) =>
+                        it.id == _selectedItem!.id ||
+                        it.id == _selectedItem!.id.replaceFirst('HZD-', '') ||
+                        'HZD-${it.id}' == _selectedItem!.id,
+                    orElse: () => _selectedItem!,
+                  );
+                  return Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 24,
+                    child: _buildSelectedItemCard(liveSelectedItem),
+                  );
+                }(),
+              ],
             ],
           ),
         );
@@ -939,7 +950,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                    if (item.verificationCount > 1)
+                    if (item.verificationCount > 0)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
                         decoration: BoxDecoration(
@@ -949,7 +960,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                         child: Text(
                           loc.isBangla
                               ? '👍 ${loc.toBengaliDigits(item.verificationCount)} নিশ্চিত'
-                              : '👍 ${item.verificationCount} verified',
+                              : '👍 ${item.verificationCount} confirmed',
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 9.5,
@@ -957,7 +968,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                           ),
                         ),
                       ),
-                    if (item.isPendingResolution)
+                    if (item.resolveVotesCount > 0 || item.isPendingResolution)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
                         decoration: BoxDecoration(
@@ -971,7 +982,11 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                             const Icon(Icons.build_rounded, size: 9, color: Colors.deepOrange),
                             const SizedBox(width: 3),
                             Text(
-                              loc.isBangla ? 'মেরামত ভোট' : 'Pending Repair',
+                              item.resolveVotesCount > 0
+                                  ? (loc.isBangla
+                                      ? '${loc.toBengaliDigits(item.resolveVotesCount)} মেরামত ভোট'
+                                      : '${item.resolveVotesCount} repair votes')
+                                  : (loc.isBangla ? 'মেরামত ভোট' : 'Pending Repair'),
                               style: const TextStyle(
                                 color: Colors.deepOrange,
                                 fontSize: 9.5,
@@ -1000,15 +1015,14 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: () {
-                if (item.sourceReport != null) {
-                  showReportDetailSheet(
-                    context,
-                    item.sourceReport!,
-                    onShowOnMap: () => Navigator.pop(context),
-                  );
-                } else {
-                  showHazardDetailSheet(context, item);
-                }
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (ctx) => HazardDetailScreen(
+                      report: item.sourceReport,
+                      hazardItem: item,
+                    ),
+                  ),
+                );
               },
               icon: const Icon(Icons.info_outline_rounded, size: 16),
               label: Text(

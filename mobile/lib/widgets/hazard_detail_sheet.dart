@@ -11,6 +11,7 @@ import '../core/locale_service.dart';
 import '../widgets/crack_visual_widget.dart';
 import '../widgets/report_image.dart';
 import '../screens/full_screen_map.dart';
+import '../screens/hazard_detail_screen.dart';
 
 /// Shows a simple hazard detail bottom sheet for a [MapHazardItem].
 /// Used from the home screen hazard list and full-screen map.
@@ -337,6 +338,35 @@ void showHazardDetailSheet(
             Row(
               children: [
                 Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.info_outline_rounded, size: 15),
+                    label: Text(
+                      loc.t('view_details'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (context) => HazardDetailScreen(
+                            report: hazard.sourceReport,
+                            hazardItem: hazard,
+                          ),
+                        ),
+                      );
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: AppTheme.borderDark),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
                   child: ElevatedButton.icon(
                     icon: const Icon(Icons.map_outlined, size: 15),
                     label: Text(
@@ -361,9 +391,9 @@ void showHazardDetailSheet(
                       foregroundColor: Colors.white,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
                     ),
                   ),
                 ),
@@ -981,57 +1011,32 @@ void showReportDetailSheet(
                 ),
                 const SizedBox(height: 12),
 
-                // Action Buttons: Reopen/Resolve & Show on Map
+                // Action Buttons: Open Full Details & Show on Map
                 Row(
                   children: [
                     Expanded(
-                      child: Builder(
-                        builder: (innerCtx) => OutlinedButton.icon(
-                          icon: Icon(
-                            report.status == 'resolved'
-                                ? Icons.replay
-                                : Icons.check_circle_outline,
-                            size: 15,
-                          ),
-                          label: Text(
-                            report.status == 'resolved'
-                                ? (loc.isBangla ? 'পুনরায় খুলুন' : 'Reopen')
-                                : (loc.isBangla ? 'সমাধান করুন' : 'Resolve'),
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: report.status == 'resolved'
-                                ? AppTheme.textPrimary
-                                : AppTheme.severityLow,
-                            side: BorderSide(
-                              color: report.status == 'resolved'
-                                  ? AppTheme.borderMedium
-                                  : AppTheme.severityLow,
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          onPressed: () {
-                            ReportRepository.instance.toggleResolve(report.id);
-                            Navigator.pop(innerCtx);
-                            ScaffoldMessenger.of(innerCtx).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  report.status == 'resolved'
-                                      ? (loc.isBangla
-                                          ? 'রিপোর্ট পুনরায় খোলা হয়েছে'
-                                          : 'Report reopened')
-                                      : (loc.isBangla
-                                          ? 'সমাধান হিসেবে চিহ্নিত!'
-                                          : 'Marked as resolved!'),
-                                ),
-                                duration: const Duration(seconds: 1),
-                              ),
-                            );
-                          },
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.info_outline_rounded, size: 15),
+                        label: Text(
+                          loc.t('view_details'),
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                         ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.obsidianBlack,
+                          side: const BorderSide(color: AppTheme.borderMedium),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () {
+                          Navigator.pop(context);
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (ctx) => HazardDetailScreen(report: report),
+                            ),
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(width: 10),

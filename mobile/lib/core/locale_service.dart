@@ -98,6 +98,22 @@ class LocaleService extends ChangeNotifier {
     }
   }
 
+  /// Formats a DateTime cleanly in English or Bangla
+  String formatDate(DateTime dt) {
+    final day = isBangla ? toBengaliDigits(dt.day) : dt.day.toString();
+    final year = isBangla ? toBengaliDigits(dt.year) : dt.year.toString();
+    const enMonths = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    const bnMonths = [
+      'জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+      'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'
+    ];
+    final monthStr = isBangla ? bnMonths[dt.month - 1] : enMonths[dt.month - 1];
+    return '$day $monthStr $year';
+  }
+
   /// Localize road damage types
   String translateDamageType(String type) {
     if (!isBangla) return type;
@@ -146,18 +162,22 @@ class LocaleService extends ChangeNotifier {
 
   /// Localize report status
   String translateStatus(String status) {
+    final s = status.trim().toLowerCase();
     if (!isBangla) {
+      if (s == 'pending_resolution') return 'Pending Repair';
       return status.isNotEmpty
           ? '${status[0].toUpperCase()}${status.substring(1)}'
           : status;
     }
-    switch (status.trim().toLowerCase()) {
+    switch (s) {
       case 'pending':
         return 'অপেক্ষমাণ';
       case 'processing':
         return 'প্রক্রিয়াধীন';
       case 'detected':
         return 'সনাক্তকৃত';
+      case 'pending_resolution':
+        return 'মেরামত অপেক্ষমাণ';
       case 'resolved':
         return 'সমাধানকৃত';
       default:
@@ -263,6 +283,19 @@ class LocaleService extends ChangeNotifier {
     'already_voted_resolve': 'You have already voted this repaired',
     'resolve_vote_recorded': 'Resolution vote recorded! Awaiting authority review.',
     'pending_resolution_badge': 'Repair Reported • Awaiting Authority',
+    'hazard_details_title': 'Hazard Details',
+    'defect_measurements': 'Defect Measurements',
+    'estimated_area': 'Estimated Area',
+    'estimated_depth': 'Estimated Depth',
+    'crack_width': 'Crack Width',
+    'community_feedback': 'Citizen Community Feedback',
+    'authority_notice': 'Citizen votes help city authorities prioritize repairs. Official defect resolution is conducted by road authorities via the dashboard.',
+    'copy_coordinates': 'Copy GPS',
+    'coordinates_copied': 'GPS coordinates copied to clipboard',
+    'open_in_maps': 'Navigate in Maps',
+    'officially_resolved': 'Officially Resolved',
+    'active_hazard': 'Active Hazard',
+    'reported_by_citizen': 'Reported by Citizen',
 
     // Profile & Settings
     'profile_title': 'Profile & Settings',
@@ -374,6 +407,19 @@ class LocaleService extends ChangeNotifier {
     'already_voted_resolve': 'আপনি ইতিমধ্যে মেরামতের পক্ষে ভোট দিয়েছেন',
     'resolve_vote_recorded': 'মেরামত ভোট জমা হয়েছে! কর্তৃপক্ষের অনুমোদনের অপেক্ষায়।',
     'pending_resolution_badge': 'মেরামত রিপোর্টকৃত • কর্তৃপক্ষের অপেক্ষায়',
+    'hazard_details_title': 'ঝুঁকির বিস্তারিত',
+    'defect_measurements': 'ত্রুটির পরিমাপ',
+    'estimated_area': 'আনুমানিক এলাকা',
+    'estimated_depth': 'আনুমানিক গভীরতা',
+    'crack_width': 'ফাটলের প্রস্থ',
+    'community_feedback': 'নাগরিক মতামত ও কমিউনিটি যাচাই',
+    'authority_notice': 'নাগরিকদের মতামত সড়ক সংস্কারে সহায়তা করে। চূড়ান্ত সমাধান সংশ্লিষ্ট কর্তৃপক্ষ দ্বারা যাচাইকৃত হয়।',
+    'copy_coordinates': 'জিপিএস কপি',
+    'coordinates_copied': 'জিপিএস স্থানাঙ্ক ক্লিপবোর্ডে কপি করা হয়েছে',
+    'open_in_maps': 'ম্যাপে পথ দেখুন',
+    'officially_resolved': 'কর্তৃপক্ষ কর্তৃক সমাধানকৃত',
+    'active_hazard': 'সক্রিয় সড়ক ঝুঁকি',
+    'reported_by_citizen': 'নাগরিক দ্বারা রিপোর্টকৃত',
 
     // Profile & Settings
     'profile_title': 'প্রোফাইল ও সেটিংস',

@@ -11,7 +11,7 @@ import '../core/alert_service.dart';
 import '../core/auth_service.dart';
 import '../core/sync_service.dart';
 import '../core/location_service.dart';
-import '../core/report_sync_service.dart';
+// Supabase backend active
 import '../core/locale_service.dart';
 import '../widgets/section_header.dart';
 import '../widgets/jelly_badge.dart';
@@ -1743,100 +1743,6 @@ class ProfileScreen extends StatelessWidget {
   Widget _buildSystemSettingsSection(BuildContext context) {
     return Column(
       children: [
-        _buildMenuTile(
-          icon: Icons.cloud_sync_outlined,
-          title: LocaleService.instance.isBangla
-              ? 'কর্তৃপক্ষ ডাটাবেজ সিঙ্ক'
-              : 'Authority Database Sync',
-          subtitle: ReportSyncService.instance.serverBaseUrl,
-          trailing: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              minimumSize: const Size(60, 32),
-              backgroundColor: AppTheme.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () async {
-              HapticFeedback.mediumImpact();
-              final count = await ReportSyncService.instance
-                  .syncAllLocalReports();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      LocaleService.instance.isBangla
-                          ? 'ওয়েবসাইট ডাটাবেজে ${LocaleService.instance.toBengaliDigits(count)}টি সনাক্তকরণ সিঙ্ক করা হয়েছে।'
-                          : 'Synced $count detection(s) to website database.',
-                    ),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-            child: Text(
-              LocaleService.instance.isBangla ? 'সিঙ্ক' : 'Sync',
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-
-        _buildMenuTile(
-          icon: Icons.storage_outlined,
-          title: LocaleService.instance.isBangla
-              ? 'সংরক্ষিত পরিদর্শন'
-              : 'Stored Inspections',
-          subtitle: LocaleService.instance.isBangla
-              ? 'সক্রিয় সেশনে ${LocaleService.instance.toBengaliDigits(ReportRepository.instance.reports.length)}টি সড়ক ক্ষতির তথ্য'
-              : '${ReportRepository.instance.reports.length} road damage records in active session',
-        ),
-        const SizedBox(height: 8),
-
-        _buildMenuTile(
-          icon: Icons.delete_sweep_outlined,
-          title: LocaleService.instance.isBangla
-              ? 'পরিদর্শন ইতিহাস রিসেট'
-              : 'Reset Inspection History',
-          subtitle: LocaleService.instance.isBangla
-              ? 'সকল সেশন রেকর্ড মুছে নমুনা তথ্য পুনরায় লোড করুন'
-              : 'Clear all session captures and reload sample records',
-          isDestructive: true,
-          trailing: OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              minimumSize: const Size(60, 32),
-              side: BorderSide(
-                color: AppTheme.severityHigh.withValues(alpha: 0.6),
-              ),
-              foregroundColor: AppTheme.severityHigh,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () {
-              HapticFeedback.mediumImpact();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    LocaleService.instance.isBangla
-                        ? 'সেশন পরিদর্শন রিসেট করা হয়েছে।'
-                        : 'Session inspections reset.',
-                  ),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-            child: Text(
-              LocaleService.instance.isBangla ? 'রিসেট' : 'Reset',
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-
         // Cloud Database & Storage Sync
         ListenableBuilder(
           listenable: SyncService.instance,
@@ -1856,8 +1762,8 @@ class ProfileScreen extends StatelessWidget {
                         : 'Syncing reports & photos with Supabase...')
                   : (pending > 0
                         ? (LocaleService.instance.isBangla
-                              ? '${LocaleService.instance.toBengaliDigits(pending)}টি ছবি আপলোড বাকি'
-                              : '$pending pending photo upload(s)')
+                              ? 'টি ছবি আপলোড বাকি'
+                              : ' pending photo upload(s)')
                         : (LocaleService.instance.isBangla
                               ? 'সকল সড়ক ক্ষতির তথ্য সমন্বিত'
                               : 'All road hazard records synchronized')),
@@ -1888,8 +1794,8 @@ class ProfileScreen extends StatelessWidget {
                               content: Text(
                                 sync.lastError != null
                                     ? (LocaleService.instance.isBangla
-                                          ? 'সিঙ্ক ব্যর্থ: ${sync.lastError}'
-                                          : 'Sync failed: ${sync.lastError}')
+                                          ? 'সিঙ্ক ব্যর্থ: '
+                                          : 'Sync failed: ')
                                     : (LocaleService.instance.isBangla
                                           ? 'ক্লাউড সিঙ্ক সম্পন্ন হয়েছে!'
                                           : 'Cloud sync complete!'),
@@ -1915,34 +1821,42 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 8),
 
-        // Account / Authentication Session
+        _buildMenuTile(
+          icon: Icons.info_outline_rounded,
+          title: LocaleService.instance.isBangla
+              ? 'স্মার্ট রোড সিস্টেম পরিচিতি'
+              : 'About Smart Road System',
+          subtitle: LocaleService.instance.isBangla
+              ? 'ভার্সন ১.০.০+১ • রিয়েল-টাইম এআই ঝুঁকি সনাক্তকরণ'
+              : 'v1.0.0+1 • Real-time AI Hazard Detection',
+        ),
+        const SizedBox(height: 16),
+
+        // Dedicated Red Logout Button
         ListenableBuilder(
           listenable: AuthService.instance,
           builder: (context, _) {
             final auth = AuthService.instance;
 
-            return _buildMenuTile(
-              icon: Icons.logout_rounded,
-              title: LocaleService.instance.isBangla
-                  ? 'অ্যাকাউন্ট থেকে লগআউট'
-                  : 'Sign Out of Account',
-              subtitle: LocaleService.instance.isBangla
-                  ? '${auth.displayEmail} হিসেবে সাইন ইন করা আছে'
-                  : 'Logged in as ${auth.displayEmail}',
-              isDestructive: true,
-              trailing: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
+            return SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.logout_rounded, size: 18),
+                label: Text(
+                  LocaleService.instance.isBangla ? 'লগআউট' : 'Logout',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
                   ),
-                  minimumSize: const Size(64, 32),
-                  side: BorderSide(
-                    color: AppTheme.severityHigh.withValues(alpha: 0.6),
-                  ),
-                  foregroundColor: AppTheme.severityHigh,
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.severityHigh,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                 ),
                 onPressed: () async {
@@ -1958,16 +1872,16 @@ class ProfileScreen extends StatelessWidget {
                         LocaleService.instance.isBangla
                             ? 'লগআউট করতে চান?'
                             : 'Sign Out?',
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: AppTheme.textPrimary,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       content: Text(
                         LocaleService.instance.isBangla
-                            ? 'আপনি কি নিশ্চিত যে আপনি ${LocaleService.instance.appName} থেকে লগআউট করতে চান?'
-                            : 'Are you sure you want to log out of ${LocaleService.instance.appName}?',
-                        style: TextStyle(
+                            ? 'আপনি কি নিশ্চিত যে আপনি  থেকে লগআউট করতে চান?'
+                            : 'Are you sure you want to log out of ?',
+                        style: const TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 13,
                         ),
@@ -1986,8 +1900,11 @@ class ProfileScreen extends StatelessWidget {
                           child: Text(
                             LocaleService.instance.isBangla
                                 ? 'লগআউট'
-                                : 'Sign Out',
-                            style: TextStyle(color: AppTheme.severityHigh),
+                                : 'Logout',
+                            style: const TextStyle(
+                              color: AppTheme.severityHigh,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],
@@ -2001,24 +1918,9 @@ class ProfileScreen extends StatelessWidget {
                     }
                   }
                 },
-                child: Text(
-                  LocaleService.instance.isBangla ? 'লগআউট' : 'Sign Out',
-                  style: TextStyle(fontSize: 11),
-                ),
               ),
             );
           },
-        ),
-        const SizedBox(height: 8),
-
-        _buildMenuTile(
-          icon: Icons.info_outline_rounded,
-          title: LocaleService.instance.isBangla
-              ? 'স্মার্ট রোড সিস্টেম পরিচিতি'
-              : 'About Smart Road System',
-          subtitle: LocaleService.instance.isBangla
-              ? 'ভার্সন ১.০.০+১ • রিয়েল-টাইম এআই ঝুঁকি সনাক্তকরণ'
-              : 'v1.0.0+1 • Real-time AI Hazard Detection',
         ),
       ],
     );
