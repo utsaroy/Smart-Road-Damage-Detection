@@ -12,17 +12,33 @@ import 'report_repository.dart';
 class DetectionBox {
   final Rect rect; // Normalized coordinates 0.0 .. 1.0 (left, top, width, height)
   final double confidence; // Confidence score 0.0 .. 1.0
-  final String label; // Detected class name ('Pothole', 'Longitudinal Crack', etc.)
+  final String label; // Detected class name ('Potholes', 'Longitudinal Crack', etc.)
+  final double? estimatedDepthCm; // Estimated depth in cm from MiDaS monocular model
 
   const DetectionBox({
     required this.rect,
     required this.confidence,
-    this.label = 'Pothole',
+    this.label = 'Potholes',
+    this.estimatedDepthCm,
   });
+
+  DetectionBox copyWith({
+    Rect? rect,
+    double? confidence,
+    String? label,
+    double? estimatedDepthCm,
+  }) {
+    return DetectionBox(
+      rect: rect ?? this.rect,
+      confidence: confidence ?? this.confidence,
+      label: label ?? this.label,
+      estimatedDepthCm: estimatedDepthCm ?? this.estimatedDepthCm,
+    );
+  }
 
   @override
   String toString() =>
-      'DetectionBox(label: $label, conf: ${(confidence * 100).toStringAsFixed(1)}%, rect: $rect)';
+      'DetectionBox(label: $label, conf: ${(confidence * 100).toStringAsFixed(1)}%, rect: $rect, depth: ${estimatedDepthCm != null ? '${estimatedDepthCm}cm' : 'N/A'})';
 }
 
 /// Result envelope containing detections and runtime metrics
@@ -111,6 +127,7 @@ class TFLiteDetector extends ChangeNotifier {
   TFLiteDetector._internal();
 
   static const String modelAssetPath = 'assets/models/best.tflite';
+  static const String alternativeModelAssetPath = 'assets/models/RTT_float32.tflite';
 
   Interpreter? _interpreter;
   bool _isInitialized = false;
@@ -267,17 +284,17 @@ class TFLiteDetector extends ChangeNotifier {
       _classNames = const ['Pothole'];
     } else if (_numClasses == 4) {
       _classNames = const [
-        'Pothole',
         'Longitudinal Crack',
         'Transverse Crack',
         'Alligator Crack',
+        'Potholes',
       ];
     } else {
       const defaultLabels = [
-        'Pothole',
         'Longitudinal Crack',
         'Transverse Crack',
         'Alligator Crack',
+        'Potholes',
         'Manhole Defect',
         'Rutting',
         'Ravelling',
@@ -482,6 +499,14 @@ class TFLiteDetector extends ChangeNotifier {
         }
 
         if (cx.isNaN || cy.isNaN || w.isNaN || h.isNaN) continue;
+
+        // If YOLO outputs pixel coordinates [0..640], normalize to [0..1]
+        if (cx > 1.5 || cy > 1.5 || w > 1.5 || h > 1.5) {
+          cx /= _inputWidth;
+          cy /= _inputHeight;
+          w /= _inputWidth;
+          h /= _inputHeight;
+        }
 
         // Symmetric bounding box calculation (normalized [0, 1])
         final double x1 = (cx - w / 2.0).clamp(0.0, 1.0);

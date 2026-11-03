@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
 import 'tflite_detector.dart';
+import 'midas_depth_estimator.dart';
 import 'location_service.dart';
 import 'auth_service.dart';
 
@@ -197,11 +198,39 @@ class DetectionService {
                 ? [tfliteResult.bestCandidate!]
                 : <DetectionBox>[]);
 
+      // Step 2: Depth Estimation via MiDaS when potholes are detected
+      final potholeBoxes = sourceBoxes.where((box) {
+        final l = box.label.toLowerCase();
+        return l.contains('pothole') || l == 'd40';
+      }).toList();
+
+      Map<Rect, double> depthMap = {};
+      if (potholeBoxes.isNotEmpty) {
+        debugPrint(
+            '[DetectionService] Potholes detected (${potholeBoxes.length}). Executing MiDaS depth estimator...');
+        try {
+          depthMap = await MidasDepthEstimator.instance.estimatePotholeDepths(
+            imageFile: imageFile,
+            potholeBoxes: potholeBoxes.map((b) => b.rect).toList(),
+          );
+          debugPrint(
+              '[DetectionService] MiDaS depth estimation complete: $depthMap');
+        } catch (depthErr) {
+          debugPrint(
+              '[DetectionService] MiDaS depth estimation error: $depthErr');
+        }
+      } else {
+        debugPrint(
+            '[DetectionService] No potholes detected. Skipping MiDaS depth estimator.');
+      }
+
       final List<DetectedHazard> hazards = sourceBoxes.map((box) {
+        final depth = depthMap[box.rect];
         return DetectedHazard(
           rect: box.rect,
           confidence: double.parse(box.confidence.toStringAsFixed(2)),
           label: box.label.isNotEmpty ? box.label : 'Pothole',
+          depthCm: depth,
         );
       }).toList();
 
@@ -210,6 +239,11 @@ class DetectionService {
           ? hazards.map((h) => h.confidence).reduce(math.max)
           : 0.0;
       final severity = _calculateSeverityFromDetections(hazards);
+
+      double? overallDepthCm;
+      if (depthMap.isNotEmpty) {
+        overallDepthCm = depthMap.values.reduce(math.max);
+      }
 
       // Smart dynamic title based on defect count and types
       String damageTitle;
@@ -227,9 +261,13 @@ class DetectionService {
         damageTitle = 'Pothole';
       }
 
+      final depthSuffix = overallDepthCm != null
+          ? ', Max depth: ${overallDepthCm.toStringAsFixed(1)} cm'
+          : '';
+
       final notes = hazards.length > 1
-          ? 'Detected ${hazards.length} road hazards by ${TFLiteDetector.instance.activeModelName} (Max ${(maxConf * 100).toStringAsFixed(1)}% conf, ${tfliteResult.inferenceTimeMs}ms inference).'
-          : 'Verified by ${TFLiteDetector.instance.activeModelName} on-device YOLO model (${((primary?.confidence ?? 0.0) * 100).toStringAsFixed(1)}% confidence, ${tfliteResult.inferenceTimeMs}ms inference).';
+          ? 'Detected ${hazards.length} road hazards by ${TFLiteDetector.instance.activeModelName} (Max ${(maxConf * 100).toStringAsFixed(1)}% conf, ${tfliteResult.inferenceTimeMs}ms inference)$depthSuffix.'
+          : 'Verified by ${TFLiteDetector.instance.activeModelName} on-device YOLO model (${((primary?.confidence ?? 0.0) * 100).toStringAsFixed(1)}% confidence, ${tfliteResult.inferenceTimeMs}ms inference)$depthSuffix.';
 
       report = DamageReport(
         id: reportId,
@@ -245,7 +283,7 @@ class DetectionService {
         reportedBy: 'You',
         damageAreaSqM: null,
         crackWidthMm: null,
-        estimatedDepthCm: null,
+        estimatedDepthCm: overallDepthCm,
         notes: notes,
         imagePath: permanentPath,
         detections: hazards,

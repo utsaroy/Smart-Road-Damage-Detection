@@ -757,6 +757,18 @@ void showReportDetailSheet(
                                           fontSize: 11,
                                         ),
                                       ),
+                                      if (hazard.depthCm != null &&
+                                          hazard.depthCm! > 0)
+                                        Text(
+                                          loc.isBangla
+                                              ? 'আনুমানিক গভীরতা: ${loc.toBengaliDigits(hazard.depthCm!.toStringAsFixed(1))} সেমি'
+                                              : 'Est. Depth: ${hazard.depthCm!.toStringAsFixed(1)} cm',
+                                          style: const TextStyle(
+                                            color: AppTheme.danger,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),

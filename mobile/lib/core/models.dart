@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 class DetectedHazard {
   final Rect rect; // Normalized coordinates 0.0 .. 1.0 (left, top, width, height)
   final double confidence; // Confidence score 0.0 .. 1.0
-  final String label; // Detected class name ('Pothole', 'Longitudinal Crack', etc.)
+  final String label; // Detected class name ('Potholes', 'Longitudinal Crack', etc.)
+  final double? depthCm; // Estimated depth in cm from MiDaS monocular depth model
 
   const DetectedHazard({
     required this.rect,
     required this.confidence,
-    this.label = 'Pothole',
+    this.label = 'Potholes',
+    this.depthCm,
   });
 
   double get areaFraction => rect.width * rect.height;
@@ -22,6 +24,7 @@ class DetectedHazard {
         'height': rect.height,
         'confidence': confidence,
         'label': label,
+        if (depthCm != null) 'depthCm': depthCm,
       };
 
   factory DetectedHazard.fromMap(Map<String, dynamic> map) => DetectedHazard(
@@ -32,7 +35,8 @@ class DetectedHazard {
           (map['height'] as num).toDouble(),
         ),
         confidence: (map['confidence'] as num).toDouble(),
-        label: map['label'] as String? ?? 'Pothole',
+        label: map['label'] as String? ?? 'Potholes',
+        depthCm: (map['depthCm'] as num?)?.toDouble(),
       );
 
   @override
