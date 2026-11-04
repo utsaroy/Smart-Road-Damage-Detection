@@ -62,6 +62,11 @@ class DamageReport {
   final String? imagePath; // Local file path from camera/gallery
   final double? crackWidthMm;
   final double? estimatedDepthCm;
+  final String? depthMapPath;
+  final double? relativeDropPercent;
+  final double? roadRimLevel;
+  final double? cavityFloorLevel;
+  final String? depthRecommendedAction;
   final List<DetectedHazard> detections;
   final Rect? _legacyBoundingBox;
   final int? imageWidth;
@@ -90,6 +95,11 @@ class DamageReport {
     this.imagePath,
     this.crackWidthMm,
     this.estimatedDepthCm,
+    this.depthMapPath,
+    this.relativeDropPercent,
+    this.roadRimLevel,
+    this.cavityFloorLevel,
+    this.depthRecommendedAction,
     this.detections = const [],
     Rect? boundingBox,
     this.imageWidth,
@@ -110,6 +120,9 @@ class DamageReport {
   bool get hasMultipleDefects => detections.length > 1;
   double get totalDamageAreaFraction =>
       detections.fold(0.0, (sum, d) => sum + d.areaFraction);
+  bool get hasDepthAnalysis =>
+      (estimatedDepthCm != null && estimatedDepthCm! > 0) ||
+      (depthMapPath != null && depthMapPath!.isNotEmpty);
 
   DamageReport copyWith({
     String? id,
@@ -128,6 +141,11 @@ class DamageReport {
     String? imagePath,
     double? crackWidthMm,
     double? estimatedDepthCm,
+    String? depthMapPath,
+    double? relativeDropPercent,
+    double? roadRimLevel,
+    double? cavityFloorLevel,
+    String? depthRecommendedAction,
     List<DetectedHazard>? detections,
     Rect? boundingBox,
     int? imageWidth,
@@ -156,6 +174,12 @@ class DamageReport {
       imagePath: imagePath ?? this.imagePath,
       crackWidthMm: crackWidthMm ?? this.crackWidthMm,
       estimatedDepthCm: estimatedDepthCm ?? this.estimatedDepthCm,
+      depthMapPath: depthMapPath ?? this.depthMapPath,
+      relativeDropPercent: relativeDropPercent ?? this.relativeDropPercent,
+      roadRimLevel: roadRimLevel ?? this.roadRimLevel,
+      cavityFloorLevel: cavityFloorLevel ?? this.cavityFloorLevel,
+      depthRecommendedAction:
+          depthRecommendedAction ?? this.depthRecommendedAction,
       detections: detections ?? this.detections,
       boundingBox: boundingBox ?? _legacyBoundingBox,
       imageWidth: imageWidth ?? this.imageWidth,
@@ -188,6 +212,11 @@ class DamageReport {
       'imagePath': imagePath,
       'crackWidthMm': crackWidthMm,
       'estimatedDepthCm': estimatedDepthCm,
+      'depthMapPath': depthMapPath,
+      'relativeDropPercent': relativeDropPercent,
+      'roadRimLevel': roadRimLevel,
+      'cavityFloorLevel': cavityFloorLevel,
+      'depthRecommendedAction': depthRecommendedAction,
       'detections': detections.map((d) => d.toMap()).toList(),
       'bbox_left': boundingBox?.left,
       'bbox_top': boundingBox?.top,
@@ -314,6 +343,12 @@ class DamageReport {
       imagePath: map['imagePath'] as String?,
       crackWidthMm: (map['crackWidthMm'] as num?)?.toDouble(),
       estimatedDepthCm: (map['estimatedDepthCm'] as num?)?.toDouble(),
+      depthMapPath: map['depthMapPath'] as String?,
+      relativeDropPercent:
+          (map['relativeDropPercent'] as num?)?.toDouble(),
+      roadRimLevel: (map['roadRimLevel'] as num?)?.toDouble(),
+      cavityFloorLevel: (map['cavityFloorLevel'] as num?)?.toDouble(),
+      depthRecommendedAction: map['depthRecommendedAction'] as String?,
       detections: detectionsList,
       boundingBox: box,
       imageWidth: map['imageWidth'] as int?,

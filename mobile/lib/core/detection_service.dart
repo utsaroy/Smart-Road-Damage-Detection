@@ -204,17 +204,18 @@ class DetectionService {
         return l.contains('pothole') || l == 'd40';
       }).toList();
 
-      Map<Rect, double> depthMap = {};
+      MidasEstimationResult? midasResult;
       if (potholeBoxes.isNotEmpty) {
         debugPrint(
             '[DetectionService] Potholes detected (${potholeBoxes.length}). Executing MiDaS depth estimator...');
         try {
-          depthMap = await MidasDepthEstimator.instance.estimatePotholeDepths(
+          midasResult = await MidasDepthEstimator.instance.analyzePotholes(
             imageFile: imageFile,
             potholeBoxes: potholeBoxes.map((b) => b.rect).toList(),
+            reportId: reportId,
           );
           debugPrint(
-              '[DetectionService] MiDaS depth estimation complete: $depthMap');
+              '[DetectionService] MiDaS depth estimation complete: ${midasResult?.depths}');
         } catch (depthErr) {
           debugPrint(
               '[DetectionService] MiDaS depth estimation error: $depthErr');
@@ -223,6 +224,9 @@ class DetectionService {
         debugPrint(
             '[DetectionService] No potholes detected. Skipping MiDaS depth estimator.');
       }
+
+      final depthMap = midasResult?.depths ?? {};
+      final primaryAnalysis = midasResult?.primaryAnalysis;
 
       final List<DetectedHazard> hazards = sourceBoxes.map((box) {
         final depth = depthMap[box.rect];
@@ -240,10 +244,7 @@ class DetectionService {
           : 0.0;
       final severity = _calculateSeverityFromDetections(hazards);
 
-      double? overallDepthCm;
-      if (depthMap.isNotEmpty) {
-        overallDepthCm = depthMap.values.reduce(math.max);
-      }
+      final double? overallDepthCm = midasResult?.maxDepthCm;
 
       // Smart dynamic title based on defect count and types
       String damageTitle;
@@ -284,6 +285,11 @@ class DetectionService {
         damageAreaSqM: null,
         crackWidthMm: null,
         estimatedDepthCm: overallDepthCm,
+        depthMapPath: midasResult?.depthHeatmapPath,
+        relativeDropPercent: primaryAnalysis?.relativeDropPercent,
+        roadRimLevel: primaryAnalysis?.roadRimLevel,
+        cavityFloorLevel: primaryAnalysis?.cavityFloor,
+        depthRecommendedAction: primaryAnalysis?.recommendedAction,
         notes: notes,
         imagePath: permanentPath,
         detections: hazards,

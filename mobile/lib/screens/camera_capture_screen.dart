@@ -12,6 +12,7 @@ import '../core/detection_service.dart';
 import '../core/sync_service.dart';
 import '../core/locale_service.dart';
 import '../widgets/report_image.dart';
+import '../widgets/midas_depth_analysis_view.dart';
 
 /// Full-screen in-app camera capture and AI scanner HUD.
 class CameraCaptureScreen extends StatefulWidget {
@@ -388,6 +389,27 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           }
           return;
         }
+      }
+    }
+
+    // Show interactive MiDaS Depth & Hazard Analysis Sheet
+    if (!isNoDamage && mounted) {
+      final shouldSave = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) => HazardDepthAnalysisSheet(report: report),
+      );
+
+      if (shouldSave == false) {
+        // User tapped 'Retake' -> resume camera viewfinder
+        if (mounted) {
+          setState(() {
+            _isCapturing = false;
+            _statusMessage = 'Point camera at road';
+          });
+        }
+        return;
       }
     }
 

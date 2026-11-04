@@ -81,6 +81,7 @@ flutter:
   assets:
     - assets/models/best.tflite
     - assets/models/RTT_float32.tflite
+    - assets/models/depth_anything_v2.tflite
     - assets/models/midas_small.tflite
     - assets/images/icon.png
 

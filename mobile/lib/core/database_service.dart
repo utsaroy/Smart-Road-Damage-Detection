@@ -24,7 +24,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: _onCreate,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -52,6 +52,23 @@ class DatabaseService {
             await db.execute('ALTER TABLE damage_reports ADD COLUMN parentReportId TEXT');
           } catch (_) {}
         }
+        if (oldVersion < 4) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN depthMapPath TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN relativeDropPercent REAL');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN roadRimLevel REAL');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN cavityFloorLevel REAL');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN depthRecommendedAction TEXT');
+          } catch (_) {}
+        }
       },
     );
   }
@@ -76,6 +93,11 @@ class DatabaseService {
         imagePath TEXT,
         crackWidthMm REAL,
         estimatedDepthCm REAL,
+        depthMapPath TEXT,
+        relativeDropPercent REAL,
+        roadRimLevel REAL,
+        cavityFloorLevel REAL,
+        depthRecommendedAction TEXT,
         detections TEXT,
         bbox_left REAL,
         bbox_top REAL,

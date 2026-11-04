@@ -10,6 +10,7 @@ import '../core/report_repository.dart';
 import '../core/locale_service.dart';
 import '../core/auth_service.dart';
 import '../widgets/crack_visual_widget.dart';
+import '../widgets/midas_depth_analysis_view.dart';
 import 'full_screen_map.dart';
 
 /// Dedicated full-page screen displaying in-depth hazard inspection details,
@@ -147,6 +148,10 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
 
                 // 4. Defect Measurements & Geometry
                 _buildMeasurementsCard(report, loc, severityColor),
+                if (report.hasDepthAnalysis) ...[
+                  const SizedBox(height: 14),
+                  _buildMidasDepthCard(report, loc),
+                ],
                 const SizedBox(height: 14),
 
                 // 5. Geospatial & Location Context
@@ -498,6 +503,42 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
               color: color,
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMidasDepthCard(DamageReport report, LocaleService loc) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.radar_rounded,
+                  size: 18, color: AppTheme.primary),
+              const SizedBox(width: 8),
+              Text(
+                loc.isBangla
+                    ? 'মাইডাস গভীরতা বিশ্লেষণ ও রিলিফ'
+                    : 'MiDaS Monocular Depth Analysis',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          MidasDepthAnalysisView(report: report, isCompact: false),
         ],
       ),
     );
