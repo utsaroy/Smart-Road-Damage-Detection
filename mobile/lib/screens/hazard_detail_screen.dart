@@ -527,8 +527,8 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
               const SizedBox(width: 8),
               Text(
                 loc.isBangla
-                    ? 'মাইডাস গভীরতা বিশ্লেষণ ও রিলিফ'
-                    : 'MiDaS Monocular Depth Analysis',
+                    ? 'ডেপথ এনিথিং ভি২ গভীরতা বিশ্লেষণ'
+                    : 'Depth Anything V2 Depth Analysis',
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,

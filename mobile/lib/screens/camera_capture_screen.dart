@@ -236,48 +236,51 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     if (_isCapturing) return;
 
     final controller = _controller;
-    final hasLiveCamera = controller != null && controller.value.isInitialized;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (controller.value.isTakingPicture) return;
 
     try {
+      // Safely ensure preview is active before taking next shot
+      if (controller.value.isPreviewPaused) {
+        try {
+          await controller.resumePreview();
+        } catch (_) {}
+      }
+
       setState(() {
         _isCapturing = true;
-        _statusMessage = hasLiveCamera
-            ? 'Capturing high-res photo...'
-            : 'Simulating camera capture...';
+        _statusMessage = 'Capturing photo...';
       });
       HapticFeedback.mediumImpact();
 
-      if (hasLiveCamera) {
-        final XFile photo = await controller.takePicture();
-        try {
-          await controller.pausePreview();
-        } catch (_) {}
-        if (!mounted) return;
+      final XFile photo = await controller.takePicture();
+      try {
+        await controller.pausePreview();
+      } catch (_) {}
+      if (!mounted) return;
 
-        setState(() {
-          _capturedImagePath = photo.path;
-          _statusMessage = 'Running YOLOv8 AI model...';
-        });
+      setState(() {
+        _capturedImagePath = photo.path;
+        _statusMessage = 'Analyzing road surface...';
+      });
 
-        // Run real on-device inference using best.tflite
-        final result = await DetectionService.instance.processImage(
-          photo.path,
-          'camera',
-        );
+      // Run on-device inference using RTT_float32 & Depth Anything V2
+      final result = await DetectionService.instance.processImage(
+        photo.path,
+        'camera',
+      );
 
-        await _handlePostDetection(result);
-      } else {
-        debugPrint("Camera not found");
-      }
+      await _handlePostDetection(result);
     } catch (e) {
       debugPrint('Error capturing/analyzing photo: $e');
       if (mounted) {
         setState(() {
           _isCapturing = false;
           _capturedImagePath = null;
+          _statusMessage = 'Point camera at road';
         });
         try {
-          await controller?.resumePreview();
+          await controller.resumePreview();
         } catch (_) {}
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -392,7 +395,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       }
     }
 
-    // Show interactive MiDaS Depth & Hazard Analysis Sheet
+    // Show interactive Depth & Hazard Analysis Sheet
     if (!isNoDamage && mounted) {
       final shouldSave = await showModalBottomSheet<bool>(
         context: context,
@@ -401,14 +404,18 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
         builder: (ctx) => HazardDepthAnalysisSheet(report: report),
       );
 
-      if (shouldSave == false) {
-        // User tapped 'Retake' -> resume camera viewfinder
+      if (shouldSave != true) {
+        // User tapped 'Retake' or dismissed sheet -> resume camera viewfinder cleanly
         if (mounted) {
           setState(() {
             _isCapturing = false;
+            _capturedImagePath = null;
             _statusMessage = 'Point camera at road';
           });
         }
+        try {
+          await _controller?.resumePreview();
+        } catch (_) {}
         return;
       }
     }

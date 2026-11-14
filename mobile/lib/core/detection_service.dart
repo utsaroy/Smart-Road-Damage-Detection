@@ -179,10 +179,10 @@ class DetectionService {
     final permanentPath = await saveImagePermanently(imagePath, reportId);
     final imageFile = File(permanentPath);
 
-    // Run real on-device inference using best.tflite
+    // Run real on-device inference using active detector (RTT_float32)
     final tfliteResult = await TFLiteDetector.instance.detectImage(
       imageFile,
-      confidenceThreshold: 0.25,
+      confidenceThreshold: 0.20,
       iouThreshold: 0.45,
     );
 

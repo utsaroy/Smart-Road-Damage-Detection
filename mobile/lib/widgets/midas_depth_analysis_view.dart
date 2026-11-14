@@ -72,7 +72,7 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
                   child: _buildTabPill(
                     index: 1,
                     icon: Icons.layers_outlined,
-                    label: loc.isBangla ? 'মাইডাস গভীরতা ম্যাপ' : 'MiDaS Depth Map',
+                    label: loc.isBangla ? 'গভীরতা রিলিফ ম্যাপ' : 'Depth Relief Map',
                     isHighlight: true,
                   ),
                 ),
@@ -134,7 +134,7 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
                         Text(
                           _activeViewIndex == 0
                               ? (loc.isBangla ? 'আসল ছবি' : 'Original Photo')
-                              : 'MiDaS 2D Disparity Relief',
+                              : 'Depth Anything V2 Relief',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,

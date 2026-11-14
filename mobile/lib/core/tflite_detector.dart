@@ -126,8 +126,8 @@ class TFLiteDetector extends ChangeNotifier {
   static final TFLiteDetector instance = TFLiteDetector._internal();
   TFLiteDetector._internal();
 
-  static const String modelAssetPath = 'assets/models/best.tflite';
-  static const String alternativeModelAssetPath = 'assets/models/RTT_float32.tflite';
+  static const String modelAssetPath = 'assets/models/RTT_float32.tflite';
+  static const String alternativeModelAssetPath = 'assets/models/best.tflite';
 
   Interpreter? _interpreter;
   bool _isInitialized = false;
@@ -135,7 +135,7 @@ class TFLiteDetector extends ChangeNotifier {
   String? _initError;
 
   String _activeModelPath = modelAssetPath;
-  String _activeModelName = 'best.tflite';
+  String _activeModelName = 'RTT_float32.tflite';
   bool _isCustomModel = false;
 
   // Dynamic input tensor properties
@@ -185,7 +185,7 @@ class TFLiteDetector extends ChangeNotifier {
     _initError = null;
 
     try {
-      final options = InterpreterOptions()..threads = 4;
+      final options = InterpreterOptions()..threads = 3;
 
       if (_isCustomModel && File(_activeModelPath).existsSync()) {
         debugPrint(
@@ -194,12 +194,21 @@ class TFLiteDetector extends ChangeNotifier {
         _interpreter = Interpreter.fromFile(file, options: options);
         _fileSizeBytes = file.lengthSync();
       } else {
-        debugPrint(
-            'TFLiteDetector: Initializing bundled model from $modelAssetPath...');
-        _interpreter =
-            await Interpreter.fromAsset(modelAssetPath, options: options);
-        _activeModelPath = modelAssetPath;
-        _activeModelName = 'best.tflite';
+        try {
+          debugPrint(
+              'TFLiteDetector: Initializing bundled model from $modelAssetPath...');
+          _interpreter =
+              await Interpreter.fromAsset(modelAssetPath, options: options);
+          _activeModelPath = modelAssetPath;
+          _activeModelName = 'RTT_float32.tflite';
+        } catch (rttErr) {
+          debugPrint(
+              'TFLiteDetector: Falling back to $alternativeModelAssetPath: $rttErr');
+          _interpreter = await Interpreter.fromAsset(alternativeModelAssetPath,
+              options: options);
+          _activeModelPath = alternativeModelAssetPath;
+          _activeModelName = 'best.tflite';
+        }
         _isCustomModel = false;
         _fileSizeBytes = 0;
       }
@@ -223,10 +232,24 @@ class TFLiteDetector extends ChangeNotifier {
   void _configureTensorsFromInterpreter() {
     if (_interpreter == null) return;
 
-    final inputTensor = _interpreter!.getInputTensor(0);
-    final outputTensor = _interpreter!.getOutputTensor(0);
+    var inputTensor = _interpreter!.getInputTensor(0);
+    var inputShape = inputTensor.shape;
 
-    final inputShape = inputTensor.shape;
+    // Handle dynamic/unit input dimensions (e.g. [-1, -1, -1, 3] or [1, 1, 1, 3])
+    if (inputShape.length == 4 && (inputShape[1] <= 1 || inputShape[2] <= 1)) {
+      debugPrint(
+          'TFLiteDetector: Resizing dynamic input tensor from $inputShape to [1, 640, 640, 3]...');
+      try {
+        _interpreter!.resizeInputTensor(0, [1, 640, 640, 3]);
+        _interpreter!.allocateTensors();
+        inputTensor = _interpreter!.getInputTensor(0);
+        inputShape = inputTensor.shape;
+      } catch (e) {
+        debugPrint('TFLiteDetector: Error resizing input tensor: $e');
+      }
+    }
+
+    final outputTensor = _interpreter!.getOutputTensor(0);
     final outputShape = outputTensor.shape;
 
     debugPrint(
@@ -237,25 +260,49 @@ class TFLiteDetector extends ChangeNotifier {
       if (inputShape[1] == 3) {
         // [1, 3, H, W] - Channels first
         _isChannelsFirst = true;
-        _inputHeight = inputShape[2];
-        _inputWidth = inputShape[3];
+        _inputHeight = inputShape[2] > 1 ? inputShape[2] : 640;
+        _inputWidth = inputShape[3] > 1 ? inputShape[3] : 640;
       } else if (inputShape[3] == 3) {
         // [1, H, W, 3] - Channels last
         _isChannelsFirst = false;
-        _inputHeight = inputShape[1];
-        _inputWidth = inputShape[2];
+        _inputHeight = inputShape[1] > 1 ? inputShape[1] : 640;
+        _inputWidth = inputShape[2] > 1 ? inputShape[2] : 640;
       } else {
-        _isChannelsFirst = true;
+        _isChannelsFirst = false;
         _inputHeight = 640;
         _inputWidth = 640;
       }
     } else {
-      _isChannelsFirst = true;
+      _isChannelsFirst = false;
       _inputHeight = 640;
       _inputWidth = 640;
     }
 
     // 2. Parse Output Shape
+    // Check if model has dynamic / nominal placeholder shape like [1, 5, 3] from RTT_float32
+    final bool isDynamicOrRtt = _activeModelName.toLowerCase().contains('rtt') ||
+        (outputShape.length == 3 && outputShape[1] < 10 && outputShape[2] < 10);
+
+    if (isDynamicOrRtt) {
+      debugPrint(
+          'TFLiteDetector: RTT / dynamic output tensor detected ($outputShape). Enforcing [1, 8, 8400] layout.');
+      _isChannelsFirst = false;
+      _inputHeight = 640;
+      _inputWidth = 640;
+      _isTransposed = false;
+      _numAttributes = 8;
+      _numAnchors = 8400;
+      _numClasses = 4;
+      _outputElementCount = 1 * 8 * 8400; // 67,200 elements
+      _classNames = const [
+        'Longitudinal Crack',
+        'Transverse Crack',
+        'Alligator Crack',
+        'Potholes',
+      ];
+      return;
+    }
+
     _outputElementCount = outputShape.reduce((a, b) => a * b);
 
     if (outputShape.length == 3) {
@@ -333,7 +380,7 @@ class TFLiteDetector extends ChangeNotifier {
       final destFile = File(destPath);
 
       // Verify model can be loaded with LiteRT interpreter
-      final options = InterpreterOptions()..threads = 4;
+      final options = InterpreterOptions()..threads = 3;
       final testInterpreter = Interpreter.fromFile(
         destFile,
         options: options,
@@ -387,11 +434,11 @@ class TFLiteDetector extends ChangeNotifier {
     _isInitialized = false;
 
     _activeModelPath = modelAssetPath;
-    _activeModelName = 'best.tflite';
+    _activeModelName = 'RTT_float32.tflite';
     _isCustomModel = false;
     _fileSizeBytes = 0;
 
-    ReportRepository.instance.setAiModel('best.tflite (YOLOv8 On-Device)');
+    ReportRepository.instance.setAiModel('RTT_float32.tflite (YOLO On-Device)');
     await initialize();
     notifyListeners();
   }
