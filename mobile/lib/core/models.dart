@@ -39,6 +39,19 @@ class DetectedHazard {
         depthCm: (map['depthCm'] as num?)?.toDouble(),
       );
 
+  DetectedHazard copyWith({
+    Rect? rect,
+    double? confidence,
+    String? label,
+    double? depthCm,
+  }) =>
+      DetectedHazard(
+        rect: rect ?? this.rect,
+        confidence: confidence ?? this.confidence,
+        label: label ?? this.label,
+        depthCm: depthCm ?? this.depthCm,
+      );
+
   @override
   String toString() =>
       'DetectedHazard($label, ${(confidence * 100).toStringAsFixed(1)}%, $rect)';

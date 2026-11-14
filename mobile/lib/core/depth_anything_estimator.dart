@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -97,6 +97,7 @@ class DepthAnythingEstimator {
   bool _isInitialized = false;
   bool _isInitializing = false;
   String? _initError;
+  String? _cachedModelPath;
   String _activeModelName = 'Depth Anything V2';
 
   int _inputWidth = 518;
@@ -123,7 +124,7 @@ class DepthAnythingEstimator {
     _isInitializing = true;
     _initError = null;
 
-    final options = InterpreterOptions()..threads = 3;
+    final options = InterpreterOptions()..threads = 4;
 
     try {
       debugPrint(
@@ -133,6 +134,22 @@ class DepthAnythingEstimator {
       _activeModelName = 'Depth Anything V2';
       _inputWidth = 518;
       _inputHeight = 518;
+
+      // Cache model to application directory for isolate background execution
+      try {
+        final appDir = await getApplicationDocumentsDirectory();
+        final modelDir = Directory(p.join(appDir.path, 'models'));
+        if (!modelDir.existsSync()) modelDir.createSync(recursive: true);
+        final cached = File(p.join(modelDir.path, 'depth_anything_v2.tflite'));
+        if (!cached.existsSync() || cached.lengthSync() < 1000) {
+          final data = await rootBundle.load(primaryModelPath);
+          await cached.writeAsBytes(data.buffer.asUint8List(), flush: true);
+        }
+        _cachedModelPath = cached.path;
+      } catch (cacheErr) {
+        debugPrint('[DepthAnythingEstimator] Cache model to disk: $cacheErr');
+      }
+
       _isInitialized = true;
       _isInitializing = false;
       debugPrint('[DepthAnythingEstimator] Depth Anything V2 loaded (518x518)!');
@@ -146,6 +163,19 @@ class DepthAnythingEstimator {
         _activeModelName = 'MiDaS Small';
         _inputWidth = 256;
         _inputHeight = 256;
+
+        try {
+          final appDir = await getApplicationDocumentsDirectory();
+          final modelDir = Directory(p.join(appDir.path, 'models'));
+          if (!modelDir.existsSync()) modelDir.createSync(recursive: true);
+          final cached = File(p.join(modelDir.path, 'midas_small.tflite'));
+          if (!cached.existsSync() || cached.lengthSync() < 1000) {
+            final data = await rootBundle.load(fallbackModelPath);
+            await cached.writeAsBytes(data.buffer.asUint8List(), flush: true);
+          }
+          _cachedModelPath = cached.path;
+        } catch (_) {}
+
         _isInitialized = true;
         _isInitializing = false;
         debugPrint('[DepthAnythingEstimator] Fallback MiDaS loaded (256x256)!');
@@ -192,13 +222,31 @@ class DepthAnythingEstimator {
 
       if (inputBuffer == null) return null;
 
-      // 2. Output buffer allocated with flat Float32List
-      final outputBuffer = Float32List(1 * _inputWidth * _inputHeight * 1);
+      // 2. Multi-threaded LiteRT inference (offloaded to background isolate thread to eliminate UI freezing)
+      Float32List? outputBuffer;
+      if (_cachedModelPath != null && File(_cachedModelPath!).existsSync()) {
+        try {
+          outputBuffer = await compute(
+            _depthInferenceWorker,
+            _DepthInferenceParams(
+              modelPath: _cachedModelPath!,
+              inputBuffer: inputBuffer,
+              outputSize: 1 * _inputWidth * _inputHeight * 1,
+            ),
+          );
+        } catch (isoErr) {
+          debugPrint(
+              '[DepthAnythingEstimator] Background isolate inference fallback: $isoErr');
+        }
+      }
 
-      // 3. Multi-threaded LiteRT inference
-      _interpreter!.run(inputBuffer.buffer, outputBuffer.buffer);
+      // Fallback to main interpreter if isolate worker is unavailable
+      if (outputBuffer == null) {
+        outputBuffer = Float32List(1 * _inputWidth * _inputHeight * 1);
+        _interpreter!.run(inputBuffer.buffer, outputBuffer.buffer);
+      }
 
-      // 4. Compute min and max disparity for normalization and color rendering
+      // 3. Compute min and max disparity for normalization and color rendering
       double minVal = double.infinity;
       double maxVal = -double.infinity;
       for (int i = 0; i < outputBuffer.length; i++) {
@@ -209,7 +257,7 @@ class DepthAnythingEstimator {
       final double range =
           (maxVal - minVal) > 1e-5 ? (maxVal - minVal) : 1.0;
 
-      // 5. Offload heatmap PNG rendering & compression to isolate to avoid UI freeze
+      // 4. Offload heatmap PNG rendering & compression to isolate using OpenCV INFERNO colormap
       String? savedHeatmapPath;
       try {
         final appDir = await getApplicationDocumentsDirectory();
@@ -241,7 +289,7 @@ class DepthAnythingEstimator {
             '[DepthAnythingEstimator] Warning: could not render depth heatmap: $imgErr');
       }
 
-      // 6. Sample depth analysis for each pothole bounding box
+      // 5. Sample depth analysis for each pothole bounding box
       final depths = <Rect, double>{};
       final analyses = <PotholeDepthAnalysis>[];
 
@@ -283,104 +331,6 @@ class DepthAnythingEstimator {
     );
     return result?.depths ?? {};
   }
-
-  /// Calculates cavity depth and contrast vs. surrounding road rim
-  // PotholeDepthAnalysis _calculatePotholeDepthAnalysis(
-  //   Float32List depthMap,
-  //   Rect box,
-  // ) {
-  //   // Map normalized box [0..1] to pixel coordinates [0..W-1, 0..H-1]
-  //   final int x1 = (box.left * _inputWidth).clamp(0, _inputWidth - 1).toInt();
-  //   final int y1 = (box.top * _inputHeight).clamp(0, _inputHeight - 1).toInt();
-  //   final int x2 = (box.right * _inputWidth).clamp(0, _inputWidth - 1).toInt();
-  //   final int y2 =
-  //       (box.bottom * _inputHeight).clamp(0, _inputHeight - 1).toInt();
-  //
-  //   final int bw = x2 - x1;
-  //   final int bh = y2 - y1;
-  //   if (bw <= 2 || bh <= 2) {
-  //     return PotholeDepthAnalysis(
-  //       box: box,
-  //       depthCm: 3.5,
-  //       roadRimLevel: 2.2,
-  //       cavityFloor: 2.0,
-  //       relativeDropPercent: 8.0,
-  //       severity: 'Shallow',
-  //       recommendedAction: 'Minor depression. Monitor during next inspection.',
-  //     );
-  //   }
-  //
-  //   // 1. Cavity Floor: sample inside the cavity box
-  //   double cavitySum = 0.0;
-  //   int cavityCount = 0;
-  //   for (int y = y1; y <= y2; y++) {
-  //     final int rowOffset = y * _inputWidth;
-  //     for (int x = x1; x <= x2; x++) {
-  //       cavitySum += depthMap[rowOffset + x];
-  //       cavityCount++;
-  //     }
-  //   }
-  //   final double cavityMean = cavityCount > 0 ? (cavitySum / cavityCount) : 0.0;
-  //
-  //   // 2. Road Rim Collar: sample outer perimeter collar (margin around box)
-  //   final int margin = (_inputWidth * 0.035).round().clamp(8, 25);
-  //   final int rx1 = math.max(0, x1 - margin);
-  //   final int ry1 = math.max(0, y1 - margin);
-  //   final int rx2 = math.min(_inputWidth - 1, x2 + margin);
-  //   final int ry2 = math.min(_inputHeight - 1, y2 + margin);
-  //
-  //   double rimSum = 0.0;
-  //   int rimCount = 0;
-  //   for (int y = ry1; y <= ry2; y++) {
-  //     final int rowOffset = y * _inputWidth;
-  //     for (int x = rx1; x <= rx2; x++) {
-  //       // Exclude cavity pixels
-  //       if (x < x1 || x > x2 || y < y1 || y > y2) {
-  //         rimSum += depthMap[rowOffset + x];
-  //         rimCount++;
-  //       }
-  //     }
-  //   }
-  //   final double rimMean = rimCount > 0 ? (rimSum / rimCount) : cavityMean;
-  //
-  //   // Depth dip delta
-  //   final double dip = (rimMean - cavityMean).abs();
-  //
-  //   // Metric depth in cm: dip * calibrationK clamped to realistic road depth
-  //   final double rawDepthCm = (dip * calibrationK).clamp(2.5, 25.0);
-  //   final double depthCm = double.parse(rawDepthCm.toStringAsFixed(1));
-  //
-  //   final double relativeDropPercent = rimMean > 0
-  //       ? double.parse(((dip / rimMean) * 100).toStringAsFixed(1))
-  //       : 0.0;
-  //
-  //   String severity;
-  //   String action;
-  //   if (depthCm >= 10.0) {
-  //     severity = 'Critical';
-  //     action =
-  //         'High rim impact danger. Full-depth milling and asphalt patch required urgently.';
-  //   } else if (depthCm >= 5.5) {
-  //     severity = 'Moderate';
-  //     action =
-  //         'Medium tire hazard. Cold-mix patching and compaction recommended.';
-  //   } else {
-  //     severity = 'Shallow';
-  //     action =
-  //         'Surface depression. Seal with asphalt emulsion to prevent water penetration.';
-  //   }
-  //
-  //   return PotholeDepthAnalysis(
-  //     box: box,
-  //     depthCm: depthCm,
-  //     roadRimLevel: double.parse(rimMean.toStringAsFixed(2)),
-  //     cavityFloor: double.parse(cavityMean.toStringAsFixed(2)),
-  //     relativeDropPercent: relativeDropPercent,
-  //     severity: severity,
-  //     recommendedAction: action,
-  //   );
-  // }
-
 
   /// Upgraded geometric analysis: cancels camera pitch via row-wise rim interpolation
   /// and finds true cavity floor using percentile filtering instead of box averaging.
@@ -573,6 +523,35 @@ Float32List? _preprocessDepthImageWorker(_DepthPreprocessParams params) {
   }
 }
 
+class _DepthInferenceParams {
+  final String modelPath;
+  final Float32List inputBuffer;
+  final int outputSize;
+
+  const _DepthInferenceParams({
+    required this.modelPath,
+    required this.inputBuffer,
+    required this.outputSize,
+  });
+}
+
+Float32List? _depthInferenceWorker(_DepthInferenceParams params) {
+  Interpreter? interpreter;
+  try {
+    final options = InterpreterOptions()..threads = 4;
+    interpreter =
+        Interpreter.fromFile(File(params.modelPath), options: options);
+    final output = Float32List(params.outputSize);
+    interpreter.run(params.inputBuffer.buffer, output.buffer);
+    return output;
+  } catch (e) {
+    debugPrint('_depthInferenceWorker isolate error: $e');
+    return null;
+  } finally {
+    interpreter?.close();
+  }
+}
+
 class _HeatmapRenderParams {
   final Float32List depthMap;
   final int width;
@@ -591,16 +570,26 @@ class _HeatmapRenderParams {
 
 Uint8List? _renderHeatmapWorker(_HeatmapRenderParams params) {
   try {
-    // Generate 259x259 or width x height heatmap
     final step = params.width > 300 ? 2 : 1;
     final outW = params.width ~/ step;
     final outH = params.height ~/ step;
 
     final depthImg = img.Image(width: outW, height: outH);
     final depthMap = params.depthMap;
-    final minVal = params.minVal;
-    final range = params.range;
     final origW = params.width;
+
+    // Fast 2nd to 98th percentile contrast stretching (matches Python numpy.percentile)
+    final int sampleSize = math.min(depthMap.length, 2500);
+    final int sampleInterval = depthMap.length ~/ sampleSize;
+    final samples = Float32List(sampleSize);
+    for (int i = 0; i < sampleSize; i++) {
+      samples[i] = depthMap[i * sampleInterval];
+    }
+    samples.sort();
+    final double robustMin = samples[(sampleSize * 0.02).toInt()];
+    final double robustMax = samples[(sampleSize * 0.98).toInt()];
+    final double robustRange =
+        (robustMax - robustMin) > 1e-4 ? (robustMax - robustMin) : 1.0;
 
     for (int y = 0; y < outH; y++) {
       final srcY = y * step;
@@ -608,8 +597,12 @@ Uint8List? _renderHeatmapWorker(_HeatmapRenderParams params) {
       for (int x = 0; x < outW; x++) {
         final srcX = x * step;
         final val = depthMap[rowOffset + srcX];
-        final double t = ((val - minVal) / range).clamp(0.0, 1.0);
-        final (r, g, b) = _disparityToRgb(t);
+        final double t = ((val - robustMin) / robustRange).clamp(0.0, 1.0);
+        final int lutIndex = (t * 255.0).round().clamp(0, 255);
+        final int color = _infernoLut[lutIndex];
+        final int r = (color >> 16) & 0xFF;
+        final int g = (color >> 8) & 0xFF;
+        final int b = color & 0xFF;
         depthImg.setPixelRgb(x, y, r, g, b);
       }
     }
@@ -621,29 +614,39 @@ Uint8List? _renderHeatmapWorker(_HeatmapRenderParams params) {
   }
 }
 
-(int, int, int) _disparityToRgb(double t) {
-  t = t.clamp(0.0, 1.0);
-  int r, g, b;
-  if (t < 0.25) {
-    final f = t / 0.25;
-    r = (25 * (1 - f) + 15 * f).toInt();
-    g = (10 * (1 - f) + 70 * f).toInt();
-    b = (90 * (1 - f) + 225 * f).toInt();
-  } else if (t < 0.50) {
-    final f = (t - 0.25) / 0.25;
-    r = (15 * (1 - f) + 20 * f).toInt();
-    g = (70 * (1 - f) + 200 * f).toInt();
-    b = (225 * (1 - f) + 120 * f).toInt();
-  } else if (t < 0.75) {
-    final f = (t - 0.50) / 0.25;
-    r = (20 * (1 - f) + 250 * f).toInt();
-    g = (200 * (1 - f) + 185 * f).toInt();
-    b = (120 * (1 - f) + 20 * f).toInt();
-  } else {
-    final f = (t - 0.75) / 0.25;
-    r = (250 * (1 - f) + 235 * f).toInt();
-    g = (185 * (1 - f) + 35 * f).toInt();
-    b = (20 * (1 - f) + 65 * f).toInt();
-  }
-  return (r, g, b);
-}
+/// Official OpenCV COLORMAP_INFERNO 256-color lookup table
+/// Identical to Python cv2.COLORMAP_INFERNO (Deep Purple -> Warm Red -> Bright Yellow)
+const List<int> _infernoLut = [
+  0xFF000004, 0xFF010005, 0xFF010106, 0xFF010108, 0xFF02010A, 0xFF02020C, 0xFF02020E, 0xFF030210,
+  0xFF040312, 0xFF040314, 0xFF050417, 0xFF060419, 0xFF07051B, 0xFF08051D, 0xFF09061F, 0xFF0A0722,
+  0xFF0B0724, 0xFF0C0826, 0xFF0D0829, 0xFF0E092B, 0xFF10092D, 0xFF110A30, 0xFF120A32, 0xFF140B34,
+  0xFF150B37, 0xFF160B39, 0xFF180C3C, 0xFF190C3E, 0xFF1B0C41, 0xFF1C0C43, 0xFF1E0C45, 0xFF1F0C48,
+  0xFF210C4A, 0xFF230C4C, 0xFF240C4F, 0xFF260C51, 0xFF280B53, 0xFF290B55, 0xFF2B0B57, 0xFF2D0B59,
+  0xFF2F0A5B, 0xFF310A5C, 0xFF320A5E, 0xFF340A5F, 0xFF360961, 0xFF380962, 0xFF390963, 0xFF3B0964,
+  0xFF3D0965, 0xFF3E0966, 0xFF400A67, 0xFF420A68, 0xFF440A68, 0xFF450A69, 0xFF470B6A, 0xFF490B6A,
+  0xFF4A0C6B, 0xFF4C0C6B, 0xFF4D0D6C, 0xFF4F0D6C, 0xFF510E6C, 0xFF520E6D, 0xFF540F6D, 0xFF550F6D,
+  0xFF57106E, 0xFF59106E, 0xFF5A116E, 0xFF5C126E, 0xFF5D126E, 0xFF5F136E, 0xFF61136E, 0xFF62146E,
+  0xFF64156E, 0xFF65156E, 0xFF67166E, 0xFF69166E, 0xFF6A176E, 0xFF6C186E, 0xFF6D186E, 0xFF6F196E,
+  0xFF71196E, 0xFF721A6E, 0xFF741A6E, 0xFF751B6E, 0xFF771C6D, 0xFF781C6D, 0xFF7A1D6D, 0xFF7C1D6D,
+  0xFF7D1E6D, 0xFF7F1E6C, 0xFF801F6C, 0xFF82206C, 0xFF84206B, 0xFF85216B, 0xFF87216B, 0xFF88226A,
+  0xFF8A226A, 0xFF8C2369, 0xFF8D2369, 0xFF8F2469, 0xFF902568, 0xFF922568, 0xFF932667, 0xFF952667,
+  0xFF972766, 0xFF982766, 0xFF9A2865, 0xFF9B2964, 0xFF9D2964, 0xFF9F2A63, 0xFFA02A63, 0xFFA22B62,
+  0xFFA32C61, 0xFFA52C60, 0xFFA62D60, 0xFFA82E5F, 0xFFA92E5E, 0xFFAB2F5E, 0xFFAD305D, 0xFFAE305C,
+  0xFFB0315B, 0xFFB1325A, 0xFFB3325A, 0xFFB43359, 0xFFB63458, 0xFFB73557, 0xFFB93556, 0xFFBA3655,
+  0xFFBC3754, 0xFFBD3853, 0xFFBF3952, 0xFFC03A51, 0xFFC13A50, 0xFFC33B4F, 0xFFC43C4E, 0xFFC63D4D,
+  0xFFC73E4C, 0xFFC83F4B, 0xFFCA404A, 0xFFCB4149, 0xFFCC4248, 0xFFCE4347, 0xFFCF4446, 0xFFD04545,
+  0xFFD24644, 0xFFD34743, 0xFFD44842, 0xFFD54A41, 0xFFD74B3F, 0xFFD84C3E, 0xFFD94D3D, 0xFFDA4E3C,
+  0xFFDB503B, 0xFFDD513A, 0xFFDE5238, 0xFFDF5337, 0xFFE05536, 0xFFE15635, 0xFFE25734, 0xFFE35933,
+  0xFFE45A31, 0xFFE55C30, 0xFFE65D2F, 0xFFE75E2E, 0xFFE8602D, 0xFFE9612B, 0xFFEA632A, 0xFFEB6429,
+  0xFFEB6628, 0xFFEC6726, 0xFFED6925, 0xFFEE6A24, 0xFFEF6C23, 0xFFEF6E21, 0xFFF06F20, 0xFFF1711F,
+  0xFFF1731D, 0xFFF2741C, 0xFFF3761B, 0xFFF37819, 0xFFF47918, 0xFFF57B17, 0xFFF57D15, 0xFFF67E14,
+  0xFFF68013, 0xFFF78212, 0xFFF78410, 0xFFF8850F, 0xFFF8870E, 0xFFF8890C, 0xFFF98B0B, 0xFFF98C0A,
+  0xFFF98E09, 0xFFFA9008, 0xFFFA9207, 0xFFFA9407, 0xFFFB9606, 0xFFFB9706, 0xFFFB9906, 0xFFFB9B06,
+  0xFFFB9D07, 0xFFFC9F07, 0xFFFCA108, 0xFFFCA309, 0xFFFCA50A, 0xFFFCA60C, 0xFFFCA80D, 0xFFFCAA0F,
+  0xFFFCAC11, 0xFFFCAE12, 0xFFFCB014, 0xFFFCB216, 0xFFFCB418, 0xFFFBB61A, 0xFFFBB81D, 0xFFFBBA1F,
+  0xFFFBBC21, 0xFFFBBE23, 0xFFFAC026, 0xFFFAC228, 0xFFFAC42A, 0xFFFAC62D, 0xFFF9C72F, 0xFFF9C932,
+  0xFFF9CB35, 0xFFF8CD37, 0xFFF8CF3A, 0xFFF7D13D, 0xFFF7D340, 0xFFF6D543, 0xFFF6D746, 0xFFF5D949,
+  0xFFF5DB4C, 0xFFF4DD4F, 0xFFF4DF53, 0xFFF4E156, 0xFFF3E35A, 0xFFF3E55D, 0xFFF2E661, 0xFFF2E865,
+  0xFFF2EA69, 0xFFF1EC6D, 0xFFF1ED71, 0xFFF1EF75, 0xFFF1F179, 0xFFF2F27D, 0xFFF2F482, 0xFFF3F586,
+  0xFFF3F68A, 0xFFF4F88E, 0xFFF5F992, 0xFFF6FA96, 0xFFF8FB9A, 0xFFF9FC9D, 0xFFFAFDA1, 0xFFFCFFA4,
+];

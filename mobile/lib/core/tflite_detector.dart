@@ -511,6 +511,7 @@ class TFLiteDetector extends ChangeNotifier {
         double h;
         double maxClassScore = 0.0;
         int bestClassIdx = 0;
+        final int offset = i * _numAttributes;
 
         if (!_isTransposed) {
           cx = outputBuffer[0 * _numAnchors + i];
@@ -526,7 +527,6 @@ class TFLiteDetector extends ChangeNotifier {
             }
           }
         } else {
-          final int offset = i * _numAttributes;
           cx = outputBuffer[offset + 0];
           cy = outputBuffer[offset + 1];
           w = outputBuffer[offset + 2];
@@ -565,28 +565,48 @@ class TFLiteDetector extends ChangeNotifier {
 
         if (boxWidth <= 0.005 || boxHeight <= 0.005) continue;
 
-        final String label = bestClassIdx < _classNames.length
-            ? _classNames[bestClassIdx]
-            : 'Pothole';
+        final rect = Rect.fromLTWH(x1, y1, boxWidth, boxHeight);
+        bool anchorAdded = false;
 
-        final box = DetectionBox(
-          rect: Rect.fromLTWH(x1, y1, boxWidth, boxHeight),
-          confidence: maxClassScore,
-          label: label,
-        );
+        // Multi-label extraction: any class score exceeding confidenceThreshold generates a detection
+        for (int c = 0; c < _numClasses; c++) {
+          final double s = !_isTransposed
+              ? outputBuffer[(4 + c) * _numAnchors + i]
+              : outputBuffer[offset + 4 + c];
 
-        if (maxClassScore >= confidenceThreshold) {
-          candidateBoxes.add(box);
-        } else if (bestCandidateBelowThreshold == null ||
-            maxClassScore > bestCandidateBelowThreshold.confidence) {
-          bestCandidateBelowThreshold = box;
+          if (s >= confidenceThreshold) {
+            final String label =
+                c < _classNames.length ? _classNames[c] : 'Pothole';
+            candidateBoxes.add(DetectionBox(
+              rect: rect,
+              confidence: s,
+              label: label,
+            ));
+            anchorAdded = true;
+          }
+        }
+
+        // If no class met threshold, track the highest scoring box as fallback candidate
+        if (!anchorAdded && maxClassScore > 0) {
+          final String label = bestClassIdx < _classNames.length
+              ? _classNames[bestClassIdx]
+              : 'Pothole';
+          final box = DetectionBox(
+            rect: rect,
+            confidence: maxClassScore,
+            label: label,
+          );
+          if (bestCandidateBelowThreshold == null ||
+              maxClassScore > bestCandidateBelowThreshold.confidence) {
+            bestCandidateBelowThreshold = box;
+          }
         }
       }
 
       // 5. Sort by confidence descending
       candidateBoxes.sort((a, b) => b.confidence.compareTo(a.confidence));
 
-      // 6. Non-Maximum Suppression (NMS)
+      // 6. Class-Aware Non-Maximum Suppression (NMS)
       final List<DetectionBox> nmsResults =
           _applyNms(candidateBoxes, iouThreshold);
 
@@ -618,15 +638,21 @@ class TFLiteDetector extends ChangeNotifier {
     }
   }
 
+  /// Class-aware Non-Maximum Suppression.
+  /// Overlapping boxes from DIFFERENT classes (e.g. 'Potholes' and 'Alligator Crack')
+  /// will NEVER suppress each other, allowing co-located multi-hazard detections.
   List<DetectionBox> _applyNms(List<DetectionBox> boxes, double iouThresh) {
     final List<DetectionBox> selected = [];
 
     for (final box in boxes) {
       bool keep = true;
       for (final chosen in selected) {
-        if (_computeIoU(box.rect, chosen.rect) > iouThresh) {
-          keep = false;
-          break;
+        // Only suppress if candidates belong to the EXACT SAME class!
+        if (box.label == chosen.label) {
+          if (_computeIoU(box.rect, chosen.rect) > iouThresh) {
+            keep = false;
+            break;
+          }
         }
       }
       if (keep) {

@@ -169,7 +169,12 @@ class DetectionService {
     }
   }
 
-  Future<DetectionResult> processImage(String imagePath, String source) async {
+  /// Stage 1: Fast hazard detection (YOLOv8 RTT_float32, ~100-150ms).
+  /// Detects all cracks (alligator, longitudinal, transverse) and potholes.
+  Future<DetectionResult> detectHazards(
+    String imagePath, {
+    String source = 'camera',
+  }) async {
     final loc = await getCurrentLocation();
     final region = GeoTagger.resolve(loc.lat, loc.lng);
     final address = loc.isReal
@@ -197,46 +202,15 @@ class DetectionService {
       final List<DetectionBox> sourceBoxes = tfliteResult.detections.isNotEmpty
           ? tfliteResult.detections
           : (tfliteResult.bestCandidate != null
-                ? [tfliteResult.bestCandidate!]
-                : <DetectionBox>[]);
-
-      // Step 2: Depth Estimation via MiDaS when potholes are detected
-      final potholeBoxes = sourceBoxes.where((box) {
-        final l = box.label.toLowerCase();
-        return l.contains('pothole') || l == 'd40';
-      }).toList();
-
-      MidasEstimationResult? midasResult;
-      if (potholeBoxes.isNotEmpty) {
-        debugPrint(
-            '[DetectionService] Potholes detected (${potholeBoxes.length}). Executing MiDaS depth estimator...');
-        try {
-          midasResult = await MidasDepthEstimator.instance.analyzePotholes(
-            imageFile: imageFile,
-            potholeBoxes: potholeBoxes.map((b) => b.rect).toList(),
-            reportId: reportId,
-          );
-          debugPrint(
-              '[DetectionService] MiDaS depth estimation complete: ${midasResult?.depths}');
-        } catch (depthErr) {
-          debugPrint(
-              '[DetectionService] MiDaS depth estimation error: $depthErr');
-        }
-      } else {
-        debugPrint(
-            '[DetectionService] No potholes detected. Skipping MiDaS depth estimator.');
-      }
-
-      final depthMap = midasResult?.depths ?? {};
-      final primaryAnalysis = midasResult?.primaryAnalysis;
+              ? [tfliteResult.bestCandidate!]
+              : <DetectionBox>[]);
 
       final List<DetectedHazard> hazards = sourceBoxes.map((box) {
-        final depth = depthMap[box.rect];
         return DetectedHazard(
           rect: box.rect,
           confidence: double.parse(box.confidence.toStringAsFixed(2)),
           label: box.label.isNotEmpty ? box.label : 'Pothole',
-          depthCm: depth,
+          depthCm: null,
         );
       }).toList();
 
@@ -245,8 +219,6 @@ class DetectionService {
           ? hazards.map((h) => h.confidence).reduce(math.max)
           : 0.0;
       final severity = _calculateSeverityFromDetections(hazards);
-
-      final double? overallDepthCm = midasResult?.maxDepthCm;
 
       // Smart dynamic title based on defect count and types
       String damageTitle;
@@ -264,13 +236,9 @@ class DetectionService {
         damageTitle = 'Pothole';
       }
 
-      final depthSuffix = overallDepthCm != null
-          ? ', Max depth: ${overallDepthCm.toStringAsFixed(1)} cm'
-          : '';
-
       final notes = hazards.length > 1
-          ? 'Detected ${hazards.length} road hazards by ${TFLiteDetector.instance.activeModelName} (Max ${(maxConf * 100).toStringAsFixed(1)}% conf, ${tfliteResult.inferenceTimeMs}ms inference)$depthSuffix.'
-          : 'Verified by ${TFLiteDetector.instance.activeModelName} on-device YOLO model (${((primary?.confidence ?? 0.0) * 100).toStringAsFixed(1)}% confidence, ${tfliteResult.inferenceTimeMs}ms inference)$depthSuffix.';
+          ? 'Detected ${hazards.length} road hazards by ${TFLiteDetector.instance.activeModelName} (Max ${(maxConf * 100).toStringAsFixed(1)}% conf, ${tfliteResult.inferenceTimeMs}ms inference).'
+          : 'Verified by ${TFLiteDetector.instance.activeModelName} on-device YOLO model (${((primary?.confidence ?? 0.0) * 100).toStringAsFixed(1)}% confidence, ${tfliteResult.inferenceTimeMs}ms inference).';
 
       report = DamageReport(
         id: reportId,
@@ -286,27 +254,24 @@ class DetectionService {
         reportedBy: 'You',
         damageAreaSqM: null,
         crackWidthMm: null,
-        estimatedDepthCm: overallDepthCm,
-        depthMapPath: midasResult?.depthHeatmapPath,
-        relativeDropPercent: primaryAnalysis?.relativeDropPercent,
-        roadRimLevel: primaryAnalysis?.roadRimLevel,
-        cavityFloorLevel: primaryAnalysis?.cavityFloor,
-        depthRecommendedAction: primaryAnalysis?.recommendedAction,
+        estimatedDepthCm: null,
+        depthMapPath: null,
+        relativeDropPercent: null,
+        roadRimLevel: null,
+        cavityFloorLevel: null,
+        depthRecommendedAction: null,
         notes: notes,
         imagePath: permanentPath,
         detections: hazards,
-        imageWidth: tfliteResult.imageWidth > 0
-            ? tfliteResult.imageWidth
-            : null,
-        imageHeight: tfliteResult.imageHeight > 0
-            ? tfliteResult.imageHeight
-            : null,
+        imageWidth:
+            tfliteResult.imageWidth > 0 ? tfliteResult.imageWidth : null,
+        imageHeight:
+            tfliteResult.imageHeight > 0 ? tfliteResult.imageHeight : null,
         division: region.division,
         district: region.district,
         upazilla: region.upazilla,
       );
     } else {
-      // Model completed inference but found no damage: report clean road honestly
       report = DamageReport(
         id: reportId,
         userId: AuthService.instance.currentUser?.id,
@@ -326,12 +291,10 @@ class DetectionService {
             'Inference completed in ${tfliteResult.inferenceTimeMs}ms. No potholes or cracks detected on road surface.',
         imagePath: permanentPath,
         detections: const [],
-        imageWidth: tfliteResult.imageWidth > 0
-            ? tfliteResult.imageWidth
-            : null,
-        imageHeight: tfliteResult.imageHeight > 0
-            ? tfliteResult.imageHeight
-            : null,
+        imageWidth:
+            tfliteResult.imageWidth > 0 ? tfliteResult.imageWidth : null,
+        imageHeight:
+            tfliteResult.imageHeight > 0 ? tfliteResult.imageHeight : null,
         division: region.division,
         district: region.district,
         upazilla: region.upazilla,
@@ -344,6 +307,90 @@ class DetectionService {
       isRealLocation: loc.isReal,
       imageSource: source,
     );
+  }
+
+  /// Stage 2: Depth estimation via Depth Anything V2.
+  /// Runs on a background isolate thread off the UI loop.
+  /// Enriches the report with calibrated cavity depth and disparity heatmap.
+  Future<DetectionResult> estimateDepthForReport(
+    DetectionResult initialResult,
+  ) async {
+    final report = initialResult.report;
+    final potholeHazards = report.detections.where((hazard) {
+      final l = hazard.label.toLowerCase();
+      return l.contains('pothole') || l == 'd40';
+    }).toList();
+
+    if (potholeHazards.isEmpty || report.imagePath == null) {
+      debugPrint(
+          '[DetectionService] No potholes detected or imagePath is null for report ${report.id}. Skipping depth estimation.');
+      return initialResult;
+    }
+
+    debugPrint(
+        '[DetectionService] Potholes detected (${potholeHazards.length}). Executing Depth Anything V2 on background isolate...');
+    final imageFile = File(report.imagePath!);
+
+    DepthEstimationResult? depthResult;
+    try {
+      depthResult = await DepthAnythingEstimator.instance.analyzePotholes(
+        imageFile: imageFile,
+        potholeBoxes: potholeHazards.map((h) => h.rect).toList(),
+        reportId: report.id,
+      );
+      debugPrint(
+          '[DetectionService] Depth estimation complete: ${depthResult?.depths}');
+    } catch (depthErr) {
+      debugPrint('[DetectionService] Depth estimation error: $depthErr');
+    }
+
+    if (depthResult == null) {
+      return initialResult;
+    }
+
+    final depthMap = depthResult.depths;
+    final primaryAnalysis = depthResult.primaryAnalysis;
+    final double? overallDepthCm = depthResult.maxDepthCm;
+
+    final updatedHazards = report.detections.map((hazard) {
+      final d = depthMap[hazard.rect];
+      if (d != null) {
+        return hazard.copyWith(depthCm: d);
+      }
+      return hazard;
+    }).toList();
+
+    final depthSuffix = overallDepthCm != null
+        ? ', Max depth: ${overallDepthCm.toStringAsFixed(1)} cm'
+        : '';
+    final existingNotes = report.notes ?? '';
+    final updatedNotes = existingNotes.endsWith('.')
+        ? '${existingNotes.substring(0, existingNotes.length - 1)}$depthSuffix.'
+        : '$existingNotes$depthSuffix.';
+
+    final updatedReport = report.copyWith(
+      detections: updatedHazards,
+      estimatedDepthCm: overallDepthCm,
+      depthMapPath: depthResult.depthHeatmapPath,
+      relativeDropPercent: primaryAnalysis?.relativeDropPercent,
+      roadRimLevel: primaryAnalysis?.roadRimLevel,
+      cavityFloorLevel: primaryAnalysis?.cavityFloor,
+      depthRecommendedAction: primaryAnalysis?.recommendedAction,
+      notes: updatedNotes,
+    );
+
+    return DetectionResult(
+      report: updatedReport,
+      confidence: initialResult.confidence,
+      isRealLocation: initialResult.isRealLocation,
+      imageSource: initialResult.imageSource,
+    );
+  }
+
+  /// Two-stage pipeline: hazard detection followed by depth estimation.
+  Future<DetectionResult> processImage(String imagePath, String source) async {
+    final initial = await detectHazards(imagePath, source: source);
+    return await estimateDepthForReport(initial);
   }
 
   String _calculateSeverityFromDetections(List<DetectedHazard> hazards) {

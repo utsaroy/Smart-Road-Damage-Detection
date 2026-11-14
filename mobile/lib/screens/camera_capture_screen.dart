@@ -33,6 +33,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   bool _isTorchOn = false;
   String? _initError;
   String _statusMessage = 'Processing Frame...';
+  String _subStatusMessage = 'Inspecting road surface for damage...';
   String? _capturedImagePath;
 
   bool get _hasFlash {
@@ -250,27 +251,66 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       setState(() {
         _isCapturing = true;
         _statusMessage = 'Capturing photo...';
+        _subStatusMessage = 'Stabilizing sensor exposure...';
       });
       HapticFeedback.mediumImpact();
 
       final XFile photo = await controller.takePicture();
+
+      // Immediately pause camera preview during heavy AI inference and depth estimation.
+      // This frees camera frame buffers, GPU hardware, and thermal/CPU bandwidth.
       try {
         await controller.pausePreview();
       } catch (_) {}
       if (!mounted) return;
 
+      // Stage 1: Fast hazard detection (~100-150ms)
       setState(() {
         _capturedImagePath = photo.path;
-        _statusMessage = 'Analyzing road surface...';
+        _statusMessage = 'Detecting Road Hazards...';
+        _subStatusMessage = 'Running YOLOv8 neural network...';
       });
 
-      // Run on-device inference using RTT_float32 & Depth Anything V2
-      final result = await DetectionService.instance.processImage(
+      final initialResult = await DetectionService.instance.detectHazards(
         photo.path,
-        'camera',
+        source: 'camera',
       );
+      if (!mounted) return;
 
-      await _handlePostDetection(result);
+      final report = initialResult.report;
+      final potholeHazards = report.detections.where((d) {
+        final l = d.label.toLowerCase();
+        return l.contains('pothole') || l == 'd40';
+      }).toList();
+
+      DetectionResult finalResult = initialResult;
+
+      if (potholeHazards.isNotEmpty) {
+        // Pothole(s) detected: show detection confirmation and progress to depth estimation
+        setState(() {
+          _statusMessage = '${report.damageType} Detected!';
+          _subStatusMessage = 'Estimating cavity depth with Depth Anything V2...';
+        });
+        HapticFeedback.lightImpact();
+
+        // Brief delay so the UI visibly reflects the detected hazard before depth analysis starts
+        await Future.delayed(const Duration(milliseconds: 350));
+        if (!mounted) return;
+
+        // Stage 2: Depth estimation on background isolate thread with camera strictly paused
+        finalResult = await DetectionService.instance.estimateDepthForReport(initialResult);
+      } else if (report.detections.isNotEmpty) {
+        // Cracks / defects detected without cavity potholes
+        setState(() {
+          _statusMessage = '${report.damageType} Detected!';
+          _subStatusMessage = 'Finalizing hazard report...';
+        });
+        HapticFeedback.lightImpact();
+        await Future.delayed(const Duration(milliseconds: 350));
+      }
+
+      if (!mounted) return;
+      await _handlePostDetection(finalResult);
     } catch (e) {
       debugPrint('Error capturing/analyzing photo: $e');
       if (mounted) {
@@ -278,6 +318,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           _isCapturing = false;
           _capturedImagePath = null;
           _statusMessage = 'Point camera at road';
+          _subStatusMessage = 'Inspecting road surface for damage...';
         });
         try {
           await controller.resumePreview();
@@ -306,16 +347,48 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
         setState(() {
           _isCapturing = true;
           _capturedImagePath = path;
-          _statusMessage = 'Running YOLOv8 AI model...';
+          _statusMessage = 'Detecting Road Hazards...';
+          _subStatusMessage = 'Running YOLOv8 neural network...';
         });
 
-        // Run on-device inference using best.tflite
-        final result = await DetectionService.instance.processImage(
+        // Stage 1: Fast hazard detection
+        final initialResult = await DetectionService.instance.detectHazards(
           path,
-          'gallery',
+          source: 'gallery',
         );
+        if (!mounted) return;
 
-        await _handlePostDetection(result);
+        final report = initialResult.report;
+        final potholeHazards = report.detections.where((d) {
+          final l = d.label.toLowerCase();
+          return l.contains('pothole') || l == 'd40';
+        }).toList();
+
+        DetectionResult finalResult = initialResult;
+
+        if (potholeHazards.isNotEmpty) {
+          setState(() {
+            _statusMessage = '${report.damageType} Detected!';
+            _subStatusMessage = 'Estimating cavity depth with Depth Anything V2...';
+          });
+          HapticFeedback.lightImpact();
+
+          await Future.delayed(const Duration(milliseconds: 350));
+          if (!mounted) return;
+
+          // Stage 2: Background isolate depth estimation
+          finalResult = await DetectionService.instance.estimateDepthForReport(initialResult);
+        } else if (report.detections.isNotEmpty) {
+          setState(() {
+            _statusMessage = '${report.damageType} Detected!';
+            _subStatusMessage = 'Finalizing hazard report...';
+          });
+          HapticFeedback.lightImpact();
+          await Future.delayed(const Duration(milliseconds: 350));
+        }
+
+        if (!mounted) return;
+        await _handlePostDetection(finalResult);
       }
     } catch (e) {
       debugPrint('Error analyzing gallery image: $e');
@@ -323,6 +396,8 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
         setState(() {
           _isCapturing = false;
           _capturedImagePath = null;
+          _statusMessage = 'Point camera at road';
+          _subStatusMessage = 'Inspecting road surface for damage...';
         });
         try {
           await _controller?.resumePreview();
@@ -411,6 +486,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
             _isCapturing = false;
             _capturedImagePath = null;
             _statusMessage = 'Point camera at road';
+            _subStatusMessage = 'Inspecting road surface for damage...';
           });
         }
         try {
@@ -811,10 +887,10 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                           ),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          'Inspecting road surface for damage...',
+                        Text(
+                          _subStatusMessage,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             color: AppTheme.textSecondary,
                             fontSize: 12,
                           ),
