@@ -24,7 +24,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _onCreate,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -69,6 +69,29 @@ class DatabaseService {
             await db.execute('ALTER TABLE damage_reports ADD COLUMN depthRecommendedAction TEXT');
           } catch (_) {}
         }
+        if (oldVersion < 5) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN division TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN district TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN upazilla TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN roadName TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN priorityScore REAL DEFAULT 0.0');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN isFalseDetection INTEGER DEFAULT 0');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN engineerNotes TEXT');
+          } catch (_) {}
+        }
       },
     );
   }
@@ -110,7 +133,14 @@ class DatabaseService {
         resolveVotesCount INTEGER NOT NULL DEFAULT 0,
         resolveVotedUserIds TEXT DEFAULT '[]',
         lastVerifiedAt TEXT,
-        parentReportId TEXT
+        parentReportId TEXT,
+        division TEXT,
+        district TEXT,
+        upazilla TEXT,
+        roadName TEXT,
+        priorityScore REAL DEFAULT 0.0,
+        isFalseDetection INTEGER DEFAULT 0,
+        engineerNotes TEXT
       )
     ''');
 

@@ -250,6 +250,12 @@ class SyncService extends ChangeNotifier {
           'resolve_voted_user_ids': report.resolveVotedUserIds,
           'last_verified_at': (report.lastVerifiedAt ?? report.timestamp).toUtc().toIso8601String(),
           'parent_report_id': report.parentReportId,
+          'division': report.division,
+          'district': report.district,
+          'upazilla': report.upazilla,
+          'road_name': report.roadName,
+          'is_false_detection': report.isFalseDetection,
+          'engineer_notes': report.engineerNotes,
         });
         uploadedCount++;
       } catch (e) {
@@ -284,6 +290,12 @@ class SyncService extends ChangeNotifier {
         'last_verified_at': (report.lastVerifiedAt ?? report.timestamp).toUtc().toIso8601String(),
         'parent_report_id': report.parentReportId,
         'detections': detectionsData,
+        'division': report.division,
+        'district': report.district,
+        'upazilla': report.upazilla,
+        'road_name': report.roadName,
+        'is_false_detection': report.isFalseDetection,
+        'engineer_notes': report.engineerNotes,
       });
       debugPrint('[SyncService] Synced report vote to Supabase: ${report.id}');
     } catch (e) {
@@ -294,14 +306,25 @@ class SyncService extends ChangeNotifier {
   /// Query nearby road hazards submitted by other users or web authority
   Future<int> fetchNearbyHazards(LatLng userLocation, double radiusMeters) async {
     try {
-      final List<dynamic> records = await SupabaseConfig.client.rpc(
-        'get_nearby_hazards',
-        params: {
-          'user_lat': userLocation.latitude,
-          'user_lon': userLocation.longitude,
-          'radius_meters': radiusMeters,
-        },
-      );
+      List<dynamic> records = [];
+      try {
+        records = await SupabaseConfig.client.rpc(
+          'get_nearby_hazards',
+          params: {
+            'user_lat': userLocation.latitude,
+            'user_lon': userLocation.longitude,
+            'radius_meters': radiusMeters,
+          },
+        );
+      } catch (_) {
+        // Fallback: direct table select for active non-rejected reports
+        records = await SupabaseConfig.client
+            .from('damage_reports')
+            .select('*')
+            .neq('status', 'rejected')
+            .order('created_at', ascending: false)
+            .limit(100);
+      }
 
       final repo = ReportRepository.instance;
       int newCount = 0;
@@ -321,7 +344,8 @@ class SyncService extends ChangeNotifier {
           if (existing.status != report.status ||
               existing.verificationCount != report.verificationCount ||
               existing.resolveVotesCount != report.resolveVotesCount ||
-              (existing.imagePath == null && report.imagePath != null)) {
+              (existing.imagePath == null && report.imagePath != null) ||
+              existing.engineerNotes != report.engineerNotes) {
             await repo.updateReport(existing.copyWith(
               status: report.status,
               verificationCount: report.verificationCount,
@@ -330,6 +354,13 @@ class SyncService extends ChangeNotifier {
               resolveVotedUserIds: report.resolveVotedUserIds,
               lastVerifiedAt: report.lastVerifiedAt,
               imagePath: report.imagePath ?? existing.imagePath,
+              division: report.division ?? existing.division,
+              district: report.district ?? existing.district,
+              upazilla: report.upazilla ?? existing.upazilla,
+              roadName: report.roadName ?? existing.roadName,
+              priorityScore: report.priorityScore,
+              isFalseDetection: report.isFalseDetection,
+              engineerNotes: report.engineerNotes ?? existing.engineerNotes,
             ));
           }
         }
@@ -380,6 +411,13 @@ class SyncService extends ChangeNotifier {
           const [],
       lastVerifiedAt: DateTime.tryParse(map['last_verified_at']?.toString() ?? ''),
       parentReportId: map['parent_report_id']?.toString(),
+      division: map['division']?.toString(),
+      district: map['district']?.toString(),
+      upazilla: map['upazilla']?.toString(),
+      roadName: (map['road_name'] ?? map['roadName'])?.toString(),
+      priorityScore: ((map['priority_score'] ?? map['priorityScore']) as num?)?.toDouble() ?? 0.0,
+      isFalseDetection: map['is_false_detection'] == true || map['isFalseDetection'] == 1,
+      engineerNotes: (map['engineer_notes'] ?? map['engineerNotes'])?.toString(),
     );
   }
 

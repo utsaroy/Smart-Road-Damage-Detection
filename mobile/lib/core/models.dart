@@ -77,6 +77,13 @@ class DamageReport {
   final List<String> resolveVotedUserIds;
   final DateTime? lastVerifiedAt;
   final String? parentReportId;
+  final String? division;
+  final String? district;
+  final String? upazilla;
+  final String? roadName;
+  final double priorityScore;
+  final bool isFalseDetection;
+  final String? engineerNotes;
 
   const DamageReport({
     required this.id,
@@ -110,6 +117,13 @@ class DamageReport {
     this.resolveVotedUserIds = const [],
     this.lastVerifiedAt,
     this.parentReportId,
+    this.division,
+    this.district,
+    this.upazilla,
+    this.roadName,
+    this.priorityScore = 0.0,
+    this.isFalseDetection = false,
+    this.engineerNotes,
   }) : _legacyBoundingBox = boundingBox;
 
   /// Primary bounding box for backward compatibility with single-box views
@@ -156,6 +170,13 @@ class DamageReport {
     List<String>? resolveVotedUserIds,
     DateTime? lastVerifiedAt,
     String? parentReportId,
+    String? division,
+    String? district,
+    String? upazilla,
+    String? roadName,
+    double? priorityScore,
+    bool? isFalseDetection,
+    String? engineerNotes,
   }) {
     return DamageReport(
       id: id ?? this.id,
@@ -190,6 +211,13 @@ class DamageReport {
       resolveVotedUserIds: resolveVotedUserIds ?? this.resolveVotedUserIds,
       lastVerifiedAt: lastVerifiedAt ?? this.lastVerifiedAt,
       parentReportId: parentReportId ?? this.parentReportId,
+      division: division ?? this.division,
+      district: district ?? this.district,
+      upazilla: upazilla ?? this.upazilla,
+      roadName: roadName ?? this.roadName,
+      priorityScore: priorityScore ?? this.priorityScore,
+      isFalseDetection: isFalseDetection ?? this.isFalseDetection,
+      engineerNotes: engineerNotes ?? this.engineerNotes,
     );
   }
 
@@ -236,6 +264,17 @@ class DamageReport {
       'last_verified_at': (lastVerifiedAt ?? timestamp).toIso8601String(),
       'parentReportId': parentReportId,
       'parent_report_id': parentReportId,
+      'division': division,
+      'district': district,
+      'upazilla': upazilla,
+      'roadName': roadName,
+      'road_name': roadName,
+      'priorityScore': priorityScore,
+      'priority_score': priorityScore,
+      'isFalseDetection': isFalseDetection ? 1 : 0,
+      'is_false_detection': isFalseDetection,
+      'engineerNotes': engineerNotes,
+      'engineer_notes': engineerNotes,
     };
   }
 
@@ -244,6 +283,7 @@ class DamageReport {
     map['detections'] = jsonEncode(detections.map((d) => d.toMap()).toList());
     map['upvotedUserIds'] = jsonEncode(upvotedUserIds);
     map['resolveVotedUserIds'] = jsonEncode(resolveVotedUserIds);
+    map['isFalseDetection'] = isFalseDetection ? 1 : 0;
     map.remove('verification_count');
     map.remove('upvoted_user_ids');
     map.remove('resolve_votes_count');
@@ -251,6 +291,10 @@ class DamageReport {
     map.remove('last_verified_at');
     map.remove('parent_report_id');
     map.remove('user_id');
+    map.remove('is_false_detection');
+    map.remove('priority_score');
+    map.remove('road_name');
+    map.remove('engineer_notes');
     return map;
   }
 
@@ -371,6 +415,18 @@ class DamageReport {
               ''),
       parentReportId:
           (map['parentReportId'] ?? map['parent_report_id']) as String?,
+      division: map['division'] as String?,
+      district: map['district'] as String?,
+      upazilla: map['upazilla'] as String?,
+      roadName: (map['roadName'] ?? map['road_name']) as String?,
+      priorityScore:
+          ((map['priorityScore'] ?? map['priority_score']) as num?)
+                  ?.toDouble() ??
+              0.0,
+      isFalseDetection: map['isFalseDetection'] == 1 ||
+          map['is_false_detection'] == true,
+      engineerNotes:
+          (map['engineerNotes'] ?? map['engineer_notes']) as String?,
     );
   }
 

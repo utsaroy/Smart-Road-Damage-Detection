@@ -8,9 +8,10 @@ import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
 import 'tflite_detector.dart';
-import 'midas_depth_estimator.dart';
+import 'depth_anything_estimator.dart';
 import 'location_service.dart';
 import 'auth_service.dart';
+import 'geo_tagger.dart';
 
 class DetectionService {
   static final DetectionService instance = DetectionService._internal();
@@ -170,9 +171,10 @@ class DetectionService {
 
   Future<DetectionResult> processImage(String imagePath, String source) async {
     final loc = await getCurrentLocation();
+    final region = GeoTagger.resolve(loc.lat, loc.lng);
     final address = loc.isReal
-        ? 'GPS (${loc.lat.toStringAsFixed(5)}, ${loc.lng.toStringAsFixed(5)})'
-        : 'Location unavailable';
+        ? '${region.upazilla}, ${region.district} (${loc.lat.toStringAsFixed(4)}, ${loc.lng.toStringAsFixed(4)})'
+        : '${region.upazilla}, ${region.district}';
     final reportId = 'RPT-${DateTime.now().millisecondsSinceEpoch}';
 
     // Permanently save image to persistent app storage
@@ -299,6 +301,9 @@ class DetectionService {
         imageHeight: tfliteResult.imageHeight > 0
             ? tfliteResult.imageHeight
             : null,
+        division: region.division,
+        district: region.district,
+        upazilla: region.upazilla,
       );
     } else {
       // Model completed inference but found no damage: report clean road honestly
@@ -327,6 +332,9 @@ class DetectionService {
         imageHeight: tfliteResult.imageHeight > 0
             ? tfliteResult.imageHeight
             : null,
+        division: region.division,
+        district: region.district,
+        upazilla: region.upazilla,
       );
     }
 
