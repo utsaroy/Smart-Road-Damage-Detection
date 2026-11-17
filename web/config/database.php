@@ -85,11 +85,63 @@ class Database {
             "verified_by_id TEXT",
             "verified_by_name TEXT",
             "verified_at DATETIME",
-            "verified_notes TEXT"
+            "verified_notes TEXT",
+            "priority_score REAL DEFAULT 0.0",
+            "depth_map_url TEXT",
+            "verification_count INTEGER DEFAULT 0",
+            "resolve_votes_count INTEGER DEFAULT 0",
+            "is_false_detection INTEGER DEFAULT 0",
+            "engineer_notes TEXT",
+            "priority_level TEXT DEFAULT 'Normal'",
+            "materials_used TEXT",
+            "repair_cost_bdt REAL DEFAULT 0.0",
+            "rework_remarks TEXT"
         ];
         foreach ($cols as $col) {
             try { $pdo->exec("ALTER TABLE pothole_reports ADD COLUMN {$col}"); } catch (Throwable $e) {}
         }
+
+        // Repair Dispatches table (aligned with Supabase repair_dispatches)
+        $pdo->exec("
+        CREATE TABLE IF NOT EXISTS repair_dispatches (
+            id TEXT PRIMARY KEY,
+            report_id TEXT NOT NULL,
+            assigned_crew_id TEXT,
+            scheduled_date TEXT,
+            status TEXT DEFAULT 'assigned',
+            priority_level TEXT DEFAULT 'Normal',
+            engineer_instructions TEXT,
+            assigned_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            started_at DATETIME,
+            completed_at DATETIME
+        );");
+
+        // Repair Proofs table (aligned with Supabase repair_proofs)
+        $pdo->exec("
+        CREATE TABLE IF NOT EXISTS repair_proofs (
+            id TEXT PRIMARY KEY,
+            dispatch_id TEXT,
+            report_id TEXT NOT NULL,
+            crew_id TEXT,
+            before_image_url TEXT,
+            after_image_url TEXT,
+            materials_used TEXT,
+            repair_cost_bdt REAL DEFAULT 0.0,
+            crew_notes TEXT,
+            submitted_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );");
+
+        // Engineer Verifications table (aligned with Supabase engineer_verifications)
+        $pdo->exec("
+        CREATE TABLE IF NOT EXISTS engineer_verifications (
+            id TEXT PRIMARY KEY,
+            report_id TEXT NOT NULL,
+            proof_id TEXT,
+            engineer_id TEXT,
+            status TEXT NOT NULL,
+            engineer_remarks TEXT,
+            verified_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );");
 
         // Users & Crews authentication table
         $sqlUsers = "
