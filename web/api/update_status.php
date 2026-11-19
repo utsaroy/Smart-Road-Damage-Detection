@@ -14,16 +14,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/supabase_helper.php';
 
 try {
     $db = Database::getConnection();
 
+    $action = trim($_POST['action'] ?? '');
     $report_id = trim($_POST['report_id'] ?? '');
     $status = trim($_POST['status'] ?? '');
     $assigned_crew = trim($_POST['assigned_crew'] ?? '');
     $assigned_crew_id = trim($_POST['assigned_crew_id'] ?? '');
     $scheduled_date = !empty($_POST['scheduled_repair_date']) ? $_POST['scheduled_repair_date'] : null;
     $notes = trim($_POST['repair_notes'] ?? '');
+    $engineer_notes = trim($_POST['engineer_notes'] ?? '');
+    $priority_level = trim($_POST['priority_level'] ?? ($existing['priority_level'] ?? 'Normal'));
+    $materials_used = trim($_POST['materials_used'] ?? '');
+    $repair_cost_bdt = isset($_POST['repair_cost_bdt']) && $_POST['repair_cost_bdt'] !== '' ? floatval($_POST['repair_cost_bdt']) : null;
+    $rework_remarks = trim($_POST['rework_remarks'] ?? '');
 
     if (empty($report_id)) {
         http_response_code(400);
@@ -92,34 +99,106 @@ try {
     $verified_at = $existing['verified_at'] ?? null;
     $verified_notes = !empty($_POST['verified_notes']) ? trim($_POST['verified_notes']) : ($existing['verified_notes'] ?? null);
 
-    if ($new_status === 'verified') {
-        if ($authUser) {
+    if (in_array($new_status, ['verified', 'verified_repaired'], true)) {
+        if ($authUser && ($authUser['role'] ?? '') === 'authority') {
             $verified_by_id = $authUser['id'] ?? 'auth_admin';
             $verified_by_name = $authUser['name'] ?? 'Road Authority Engineer';
-        } else {
-            $verified_by_id = !empty($_POST['verified_by_id']) ? trim($_POST['verified_by_id']) : ($existing['verified_by_id'] ?? 'auth_admin');
+            $verified_at = date('Y-m-d H:i:s');
+        } elseif (!empty($_POST['verified_by_id'])) {
+            $verified_by_id = trim($_POST['verified_by_id']);
             $verified_by_name = !empty($_POST['verified_by_name']) ? trim($_POST['verified_by_name']) : ($existing['verified_by_name'] ?? 'Road Authority Engineer');
+            $verified_at = date('Y-m-d H:i:s');
+        } elseif (empty($existing['verified_by_id'])) {
+            $verified_by_id = 'auth_admin';
+            $verified_by_name = 'Road Authority Engineer';
+            $verified_at = date('Y-m-d H:i:s');
         }
-        $verified_at = date('Y-m-d H:i:s');
     }
 
-    // Handle repair proof image upload if provided
+    // Handle repair proof image upload if provided (ONLY Field Crew can upload repair proof photos)
     $repair_image_url = $existing['repair_image_url'] ?? null;
     if (!empty($_FILES['repair_image']) && $_FILES['repair_image']['error'] === UPLOAD_ERR_OK) {
-        $ext = strtolower(pathinfo($_FILES['repair_image']['name'], PATHINFO_EXTENSION));
+        if ($authUser && ($authUser['role'] ?? '') === 'authority') {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'error' => 'Only assigned field crew members can upload repair proof photos.'
+            ]);
+            exit;
+        }
+        $ext = strtolower(pathinfo($_FILES['repair_image']['name'], PATHINFO_EXTENSION) ?: 'jpg');
         $filename = 'repair_' . strtolower($report_id) . '_' . time() . '.' . $ext;
-        if (move_uploaded_file($_FILES['repair_image']['tmp_name'], UPLOAD_DIR . $filename)) {
+        $localPath = UPLOAD_DIR . $filename;
+        if (move_uploaded_file($_FILES['repair_image']['tmp_name'], $localPath)) {
             $repair_image_url = UPLOAD_URL . $filename;
+            $mime = $_FILES['repair_image']['type'] ?: 'image/jpeg';
+            $cloudUrl = SupabaseHelper::uploadToBucket($localPath, 'repairs/' . $filename, $mime);
+            if ($cloudUrl) {
+                $repair_image_url = $cloudUrl;
+            }
         }
     }
 
+    // Handle specialized actions (false_detection, save_notes, dispatch, submit_proof, certify_repair, request_rework)
+    $is_false_detection = intval($existing['is_false_detection'] ?? 0);
+    $verification_count = intval($existing['verification_count'] ?? 0);
+    $resolve_votes_count = intval($existing['resolve_votes_count'] ?? 0);
+    $priority_score = floatval($existing['priority_score'] ?? 0);
+
+    if ($action === 'upvote_confirmation') {
+        $verification_count += 1;
+        $priority_score = min(100, $priority_score + 4);
+    } elseif ($action === 'upvote_repair') {
+        $resolve_votes_count += 1;
+        $priority_score = min(100, $priority_score + 2);
+    } elseif ($action === 'false_detection') {
+        $is_false_detection = 1;
+        $new_status = 'rejected';
+    } elseif ($action === 'certify_repair') {
+        $new_status = 'verified_repaired';
+        if ($authUser && ($authUser['role'] ?? '') === 'authority') {
+            $verified_by_id = $authUser['id'] ?? 'auth_admin';
+            $verified_by_name = $authUser['name'] ?? 'Road Authority Engineer';
+        } elseif (!empty($_POST['verified_by_id'])) {
+            $verified_by_id = trim($_POST['verified_by_id']);
+            $verified_by_name = !empty($_POST['verified_by_name']) ? trim($_POST['verified_by_name']) : 'Road Authority Engineer';
+        } else {
+            $verified_by_id = $existing['verified_by_id'] ?? 'auth_admin';
+            $verified_by_name = $existing['verified_by_name'] ?? 'Road Authority Engineer';
+        }
+        $verified_at = date('Y-m-d H:i:s');
+    } elseif ($action === 'request_rework') {
+        $new_status = 'rework_required';
+        if ($authUser && ($authUser['role'] ?? '') === 'authority') {
+            $verified_by_id = $authUser['id'] ?? 'auth_admin';
+            $verified_by_name = $authUser['name'] ?? 'Road Authority Engineer';
+        } elseif (!empty($_POST['verified_by_id'])) {
+            $verified_by_id = trim($_POST['verified_by_id']);
+            $verified_by_name = !empty($_POST['verified_by_name']) ? trim($_POST['verified_by_name']) : 'Road Authority Engineer';
+        } else {
+            $verified_by_id = $existing['verified_by_id'] ?? 'auth_admin';
+            $verified_by_name = $existing['verified_by_name'] ?? 'Road Authority Engineer';
+        }
+        $verified_at = date('Y-m-d H:i:s');
+    } elseif ($action === 'submit_proof') {
+        $new_status = 'repair_submitted';
+        if (empty($repair_completed_at)) {
+            $repair_completed_at = date('Y-m-d H:i:s');
+        }
+    }
+
+    $new_engineer_notes = !empty($engineer_notes) ? $engineer_notes : ($existing['engineer_notes'] ?? null);
+    $new_materials = !empty($materials_used) ? $materials_used : ($existing['materials_used'] ?? null);
+    $new_cost = $repair_cost_bdt !== null ? $repair_cost_bdt : floatval($existing['repair_cost_bdt'] ?? 0);
+    $new_rework_remarks = !empty($rework_remarks) ? $rework_remarks : ($existing['rework_remarks'] ?? null);
+
     // MANDATORY REPAIR PHOTO ENFORCEMENT:
-    // Without uploading repair photo, status CANNOT be changed to 'resolved' (Repaired)
-    if ($new_status === 'resolved' && empty($repair_image_url)) {
+    // Without uploading repair photo, status CANNOT be changed to resolved, repair_submitted, verified, or verified_repaired
+    if (in_array($new_status, ['resolved', 'repair_submitted', 'verified', 'verified_repaired'], true) && empty($repair_image_url)) {
         http_response_code(400);
         echo json_encode([
             'success' => false,
-            'error' => "Cannot mark as Repaired: Please upload a Repair Proof Photo first before marking status as Repaired / Resolved."
+            'error' => "Cannot mark as {$new_status}: A Repair Proof Photo must be uploaded by the crew first."
         ]);
         exit;
     }
@@ -139,6 +218,15 @@ try {
             verified_by_name = :verified_by_name,
             verified_at = :verified_at,
             verified_notes = :verified_notes,
+            is_false_detection = :is_false_detection,
+            engineer_notes = :engineer_notes,
+            priority_level = :priority_level,
+            materials_used = :materials_used,
+            repair_cost_bdt = :repair_cost_bdt,
+            rework_remarks = :rework_remarks,
+            verification_count = :verification_count,
+            resolve_votes_count = :resolve_votes_count,
+            priority_score = :priority_score,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = :id
     ");
@@ -155,8 +243,63 @@ try {
         ':verified_by_name' => $verified_by_name,
         ':verified_at' => $verified_at,
         ':verified_notes' => $verified_notes,
+        ':is_false_detection' => $is_false_detection,
+        ':engineer_notes' => $new_engineer_notes,
+        ':priority_level' => $priority_level,
+        ':materials_used' => $new_materials,
+        ':repair_cost_bdt' => $new_cost,
+        ':rework_remarks' => $new_rework_remarks,
+        ':verification_count' => $verification_count,
+        ':resolve_votes_count' => $resolve_votes_count,
+        ':priority_score' => $priority_score,
         ':id' => $report_id
     ]);
+
+    // 1b. Insert into relational workflow tables (SQLite + Supabase)
+    if ($action === 'dispatch' || ($new_status === 'assigned' && !empty($new_crew_id))) {
+        $dispId = 'DSP-' . strtoupper(uniqid());
+        $db->prepare("INSERT INTO repair_dispatches (id, report_id, assigned_crew_id, scheduled_date, status, priority_level, engineer_instructions) VALUES (?, ?, ?, ?, 'assigned', ?, ?)")
+           ->execute([$dispId, $report_id, $new_crew_id, $new_sched, $priority_level, $new_notes]);
+        SupabaseHelper::insert('repair_dispatches', [
+            'report_id' => $report_id,
+            'assigned_crew_id' => $new_crew_id ?: null,
+            'scheduled_date' => $new_sched,
+            'status' => 'assigned',
+            'priority_level' => $priority_level,
+            'engineer_instructions' => $new_notes
+        ]);
+    }
+
+    if ($action === 'submit_proof' || $new_status === 'repair_submitted') {
+        $proofId = 'PRF-' . strtoupper(uniqid());
+        $crewId = $authUser['id'] ?? $new_crew_id ?? 'crew_field';
+        $db->prepare("INSERT INTO repair_proofs (id, report_id, crew_id, before_image_url, after_image_url, materials_used, repair_cost_bdt, crew_notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+           ->execute([$proofId, $report_id, $crewId, $existing['image_url'] ?? '', $repair_image_url, $new_materials, $new_cost, $new_notes]);
+        SupabaseHelper::insert('repair_proofs', [
+            'report_id' => $report_id,
+            'crew_id' => $crewId,
+            'before_image_url' => $existing['image_url'] ?? '',
+            'after_image_url' => $repair_image_url,
+            'materials_used' => $new_materials ? ['summary' => $new_materials] : null,
+            'repair_cost_bdt' => $new_cost,
+            'crew_notes' => $new_notes
+        ]);
+    }
+
+    if ($action === 'certify_repair' || $action === 'request_rework') {
+        $verId = 'VER-' . strtoupper(uniqid());
+        $verStatus = $action === 'certify_repair' ? 'certified_repaired' : 'rework_required';
+        $remarks = $action === 'certify_repair' ? $verified_notes : $new_rework_remarks;
+        $engId = $verified_by_id ?: 'auth_admin';
+        $db->prepare("INSERT INTO engineer_verifications (id, report_id, engineer_id, status, engineer_remarks) VALUES (?, ?, ?, ?, ?)")
+           ->execute([$verId, $report_id, $engId, $verStatus, $remarks]);
+        SupabaseHelper::insert('engineer_verifications', [
+            'report_id' => $report_id,
+            'engineer_id' => $engId,
+            'status' => $verStatus,
+            'engineer_remarks' => $remarks
+        ]);
+    }
 
     // 2. Sync Status Update to Supabase Cloud Database
     $supabase_sync_success = false;

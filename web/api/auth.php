@@ -217,6 +217,66 @@ try {
         exit;
     }
 
+    if ($action === 'update_profile') {
+        if (!Auth::check()) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'error' => 'Authentication required.']);
+            exit;
+        }
+        $sessionUser = Auth::user();
+        $uid = $sessionUser['id'];
+
+        $name = trim($_POST['name'] ?? '');
+        $phone = trim($_POST['phone'] ?? '');
+        $division = trim($_POST['division'] ?? '');
+        $district = trim($_POST['district'] ?? '');
+        $upazilla = trim($_POST['upazilla'] ?? '');
+        $teamName = trim($_POST['team_name'] ?? ($sessionUser['team_name'] ?? ''));
+        $newPassword = $_POST['new_password'] ?? '';
+
+        if (empty($name)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Full name is required.']);
+            exit;
+        }
+
+        if (!empty($newPassword)) {
+            if (strlen($newPassword) < 6) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'New password must be at least 6 characters.']);
+                exit;
+            }
+            $hash = password_hash($newPassword, PASSWORD_BCRYPT);
+            $stmt = $db->prepare("UPDATE users SET name = :name, phone = :phone, division = :division, district = :district, upazilla = :upazilla, team_name = :team_name, password_hash = :hash WHERE id = :id");
+            $stmt->execute([
+                ':name' => $name, ':phone' => $phone, ':division' => $division,
+                ':district' => $district, ':upazilla' => $upazilla, ':team_name' => $teamName,
+                ':hash' => $hash, ':id' => $uid
+            ]);
+        } else {
+            $stmt = $db->prepare("UPDATE users SET name = :name, phone = :phone, division = :division, district = :district, upazilla = :upazilla, team_name = :team_name WHERE id = :id");
+            $stmt->execute([
+                ':name' => $name, ':phone' => $phone, ':division' => $division,
+                ':district' => $district, ':upazilla' => $upazilla, ':team_name' => $teamName,
+                ':id' => $uid
+            ]);
+        }
+
+        $sel = $db->prepare("SELECT * FROM users WHERE id = :id LIMIT 1");
+        $sel->execute([':id' => $uid]);
+        $updated = $sel->fetch();
+        if ($updated) {
+            Auth::login($updated);
+        }
+
+        echo json_encode([
+            'success' => true,
+            'message' => 'Profile updated successfully.',
+            'user' => Auth::user()
+        ]);
+        exit;
+    }
+
     http_response_code(400);
     echo json_encode(['success' => false, 'error' => 'Unknown action.']);
 

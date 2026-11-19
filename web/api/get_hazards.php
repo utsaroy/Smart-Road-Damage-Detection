@@ -20,31 +20,34 @@ try {
     $upazilla_filter = trim($_GET['upazilla'] ?? 'all');
     $search = trim($_GET['search'] ?? '');
 
+    $fast_mode = isset($_GET['fast']) && $_GET['fast'] === '1';
     $supabase_reports = [];
     $fetch_error = null;
 
-    // 1. Fetch from Supabase REST API
-    $ch = curl_init();
-    $supabase_api_url = SUPABASE_URL . '/rest/v1/damage_reports?select=*&order=created_at.desc';
-    
-    curl_setopt($ch, CURLOPT_URL, $supabase_api_url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 6);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'apikey: ' . SUPABASE_ANON_KEY,
-        'Authorization: Bearer ' . SUPABASE_ANON_KEY
-    ]);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    
-    $response = curl_exec($ch);
-    $curl_err = curl_error($ch);
-    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    // 1. Fetch from Supabase REST API (skipped in fast mode for instant local SQLite response)
+    if (!$fast_mode) {
+        $ch = curl_init();
+        $supabase_api_url = SUPABASE_URL . '/rest/v1/damage_reports?select=*&order=created_at.desc';
+        
+        curl_setopt($ch, CURLOPT_URL, $supabase_api_url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'apikey: ' . SUPABASE_ANON_KEY,
+            'Authorization: Bearer ' . SUPABASE_ANON_KEY
+        ]);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        
+        $response = curl_exec($ch);
+        $curl_err = curl_error($ch);
+        $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
 
-    if (!$curl_err && $http_code >= 200 && $http_code < 300 && !empty($response)) {
-        $supabase_reports = json_decode($response, true) ?: [];
-    } else {
-        $fetch_error = $curl_err ?: ("HTTP " . $http_code);
+        if (!$curl_err && $http_code >= 200 && $http_code < 300 && !empty($response)) {
+            $supabase_reports = json_decode($response, true) ?: [];
+        } else {
+            $fetch_error = $curl_err ?: ("HTTP " . $http_code);
+        }
     }
 
     // 2. Sync Supabase records into local SQLite database for persistence & authority actions
@@ -217,38 +220,64 @@ try {
         $r['latitude'] = floatval($r['latitude']);
         $r['longitude'] = floatval($r['longitude']);
         $r['confidence_pct'] = round(floatval($r['confidence']) * 100, 1);
+        $r['priority_score'] = floatval($r['priority_score'] ?? 0);
+        $r['verification_count'] = intval($r['verification_count'] ?? 0);
+        $r['resolve_votes_count'] = intval($r['resolve_votes_count'] ?? 0);
+        $r['is_false_detection'] = intval($r['is_false_detection'] ?? 0);
         $r['division'] = !empty($r['division']) ? $r['division'] : 'Khulna';
         $r['district'] = !empty($r['district']) ? $r['district'] : 'Khulna';
         $r['upazilla'] = !empty($r['upazilla']) ? $r['upazilla'] : 'Khan Jahan Ali';
         return $r;
     }, $reports);
 
-    // Compute summary stats
+    // Compute summary stats (try Supabase view_authority_kpis first, fallback to SQLite)
     $stats_stmt = $db->query("
         SELECT 
             COUNT(*) as total_count,
             COUNT(CASE WHEN UPPER(severity) IN ('HIGH', 'CRITICAL') THEN 1 END) as high_severity_count,
-            COUNT(CASE WHEN LOWER(status) IN ('reported', 'detected') THEN 1 END) as pending_count,
-            COUNT(CASE WHEN LOWER(status) IN ('assigned', 'in_progress', 'under_repair', 'investigating') THEN 1 END) as in_progress_count,
-            COUNT(CASE WHEN LOWER(status) IN ('resolved', 'verified') THEN 1 END) as resolved_count,
+            COUNT(CASE WHEN LOWER(status) IN ('reported', 'detected', 'pending') THEN 1 END) as pending_count,
+            COUNT(CASE WHEN LOWER(status) IN ('assigned', 'in_progress', 'under_repair', 'investigating', 'repair_submitted') THEN 1 END) as in_progress_count,
+            COUNT(CASE WHEN LOWER(status) IN ('resolved', 'verified', 'verified_repaired') THEN 1 END) as resolved_count,
             COUNT(DISTINCT user_name) as total_users_count,
             AVG(confidence) as avg_confidence
         FROM pothole_reports
+        WHERE COALESCE(is_false_detection, 0) = 0 AND LOWER(status) != 'rejected'
     ");
     $stats = $stats_stmt->fetch() ?: [];
+
+    $kpiPayload = [
+        'total' => intval($stats['total_count'] ?? count($formatted)),
+        'high_severity' => intval($stats['high_severity_count'] ?? 0),
+        'pending' => intval($stats['pending_count'] ?? 0),
+        'in_progress' => intval($stats['in_progress_count'] ?? 0),
+        'resolved' => intval($stats['resolved_count'] ?? 0),
+        'total_users' => max(1, intval($stats['total_users_count'] ?? 1)),
+        'avg_confidence' => round(floatval($stats['avg_confidence'] ?? 0) * 100, 1)
+    ];
+
+    // Optional enrichment from Supabase view_authority_kpis if available (skipped in fast mode)
+    if (!$fast_mode) {
+        require_once __DIR__ . '/../includes/supabase_helper.php';
+        $viewRes = SupabaseHelper::get('view_authority_kpis?select=*&limit=1');
+        if ($viewRes['ok'] && !empty($viewRes['data'][0])) {
+            $vk = $viewRes['data'][0];
+            if (isset($vk['total_hazards'])) $kpiPayload['total'] = intval($vk['total_hazards']);
+            if (isset($vk['critical_high_count'])) $kpiPayload['high_severity'] = intval($vk['critical_high_count']);
+            if (isset($vk['pending_count'])) $kpiPayload['pending'] = intval($vk['pending_count']);
+            if (isset($vk['under_repair_count'])) $kpiPayload['in_progress'] = intval($vk['under_repair_count']);
+            if (isset($vk['resolved_count'])) $kpiPayload['resolved'] = intval($vk['resolved_count']);
+            if (isset($vk['total_active_users'])) $kpiPayload['total_users'] = intval($vk['total_active_users']);
+            if (isset($vk['avg_ai_confidence'])) {
+                $avgC = floatval($vk['avg_ai_confidence']);
+                $kpiPayload['avg_confidence'] = $avgC <= 1 ? round($avgC * 100, 1) : round($avgC, 1);
+            }
+        }
+    }
 
     echo json_encode([
         'success' => true,
         'source' => !empty($supabase_reports) ? 'supabase_cloud' : 'local_cache',
-        'stats' => [
-            'total' => intval($stats['total_count'] ?? count($formatted)),
-            'high_severity' => intval($stats['high_severity_count'] ?? 0),
-            'pending' => intval($stats['pending_count'] ?? 0),
-            'in_progress' => intval($stats['in_progress_count'] ?? 0),
-            'resolved' => intval($stats['resolved_count'] ?? 0),
-            'total_users' => max(1, intval($stats['total_users_count'] ?? 1)),
-            'avg_confidence' => round(floatval($stats['avg_confidence'] ?? 0) * 100, 1)
-        ],
+        'stats' => $kpiPayload,
         'count' => count($formatted),
         'data' => $formatted
     ]);

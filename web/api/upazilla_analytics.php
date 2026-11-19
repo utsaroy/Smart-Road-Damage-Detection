@@ -237,8 +237,34 @@ try {
         }
     }
 
-    // 4.3 Sort: Descending by total_hazards, then ascending by upazilla name
+    // 4.2b Enrich with Supabase view_upazilla_hazard_density / administrative_units if available
+    require_once __DIR__ . '/../includes/supabase_helper.php';
+    $densityMap = [];
+    $viewDensity = SupabaseHelper::get('view_upazilla_hazard_density?select=*');
+    if ($viewDensity['ok'] && is_array($viewDensity['data'])) {
+        foreach ($viewDensity['data'] as $vd) {
+            $uKey = strtolower(trim($vd['upazilla'] ?? $vd['upazilla_en'] ?? ''));
+            if ($uKey) {
+                $densityMap[$uKey] = $vd;
+            }
+        }
+    }
+
+    foreach ($ranking_list as &$item) {
+        $uKey = strtolower(trim($item['upazilla'] ?? ''));
+        $vd = $densityMap[$uKey] ?? null;
+        $roadKm = ($vd && isset($vd['road_network_km']) && floatval($vd['road_network_km']) > 0) ? floatval($vd['road_network_km']) : 45.0;
+        $densityPerKm = ($vd && isset($vd['hazard_density_per_km'])) ? floatval($vd['hazard_density_per_km']) : round($item['total_hazards'] / $roadKm, 3);
+        $item['road_network_km'] = $roadKm;
+        $item['hazard_density_per_km'] = $densityPerKm;
+    }
+    unset($item);
+
+    // 4.3 Sort: Descending by hazard_density_per_km, then total_hazards, then ascending by upazilla name
     usort($ranking_list, function($a, $b) {
+        if (($b['hazard_density_per_km'] ?? 0) !== ($a['hazard_density_per_km'] ?? 0)) {
+            return ($b['hazard_density_per_km'] ?? 0) <=> ($a['hazard_density_per_km'] ?? 0);
+        }
         if ($b['total_hazards'] !== $a['total_hazards']) {
             return $b['total_hazards'] <=> $a['total_hazards'];
         }
