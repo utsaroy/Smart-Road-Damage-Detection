@@ -2,10 +2,23 @@
  * Professional Civic & Municipal Light Design System
  */
 
+html {
+    font-size: 18px !important;
+}
+
 body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: #f8fafc;
     color: #1e293b;
+}
+
+html[lang="bn"] {
+    font-size: 18.5px !important;
+}
+
+html[lang="bn"] body,
+html[lang="bn"] body *:not(.font-mono):not(code):not(pre) {
+    font-family: 'Plus Jakarta Sans', 'Tiro Bangla', 'Noto Serif Bengali', sans-serif !important;
 }
 
 code, pre, .font-mono {
@@ -32,7 +45,7 @@ code, pre, .font-mono {
 #hazard-map,
 #crew-hazard-map {
     width: 100%;
-    height: 500px;
+    height: 580px;
     border-radius: 0.75rem;
     z-index: 10;
 }
@@ -199,4 +212,108 @@ code, pre, .font-mono {
     background-color: #f0fdf4;
     color: #15803d;
     border: 1px solid #bbf7d0;
+}
+
+
+/* =========================================================
+ * Hierarchical Grouped Sidebar Navigation (Light Civic UI)
+ * ========================================================= */
+.app-sidebar {
+    width: 245px !important;
+    background-color: #f6f7f9;
+    border-right: 1px solid #e2e8f0;
+    transition: width 0.2s ease, transform 0.25s ease;
+}
+
+.app-sidebar.is-collapsed {
+    width: 74px !important;
+}
+
+.app-sidebar.is-collapsed .sidebar-label,
+.app-sidebar.is-collapsed .sidebar-chevron,
+.app-sidebar.is-collapsed .sidebar-submenu,
+.app-sidebar.is-collapsed .sidebar-brand-text,
+.app-sidebar.is-collapsed .sidebar-user-meta {
+    display: none !important;
+}
+
+.app-sidebar.is-collapsed .sidebar-nav-btn {
+    justify-content: center;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+}
+
+.app-sidebar.is-collapsed .sidebar-header {
+    justify-content: center;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+}
+
+.app-sidebar.is-collapsed .sidebar-header-brand {
+    display: none;
+}
+
+.sidebar-nav-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0.5rem 0.8rem;
+    border-radius: 0.7rem;
+    font-size: 16px;
+    font-weight: 500;
+    color: #64748b;
+    transition: all 0.15s ease;
+    cursor: pointer;
+    text-align: left;
+}
+
+.sidebar-nav-btn:hover {
+    color: #0f172a;
+    background-color: rgba(255, 255, 255, 0.7);
+}
+
+.sidebar-nav-btn.is-active {
+    background-color: #ffffff;
+    color: #0f172a;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.sidebar-submenu {
+    margin-left: 1.25rem;
+    padding-left: 0.75rem;
+    border-left: 1.5px solid #e2e8f0;
+    margin-top: 0.25rem;
+    margin-bottom: 0.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.sidebar-sub-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.4rem 0.65rem;
+    border-radius: 0.55rem;
+    font-size: 15px;
+    font-weight: 500;
+    color: #64748b;
+    transition: all 0.15s ease;
+    cursor: pointer;
+    text-align: left;
+}
+
+.sidebar-sub-btn:hover {
+    color: #0f172a;
+    background-color: rgba(255, 255, 255, 0.65);
+}
+
+.sidebar-sub-btn.is-active {
+    color: #0f172a;
+    font-weight: 600;
+    background-color: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }

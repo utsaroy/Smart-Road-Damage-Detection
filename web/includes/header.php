@@ -36,10 +36,10 @@ $authUser = Auth::user();
         }
     </script>
     
-    <!-- Google Fonts: Plus Jakarta Sans, Hind Siliguri (Bengali) & JetBrains Mono -->
+    <!-- Google Fonts: Plus Jakarta Sans, Tiro Bangla, Hind Siliguri & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Tiro+Bangla:ital@0;1&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     
     <!-- Leaflet GIS Map CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
@@ -56,64 +56,183 @@ $authUser = Auth::user();
     <!-- Bilingual i18n Translation Engine -->
     <script src="assets/js/i18n.js?v=<?= time() ?>"></script>
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans antialiased">
+<body class="bg-slate-50 text-slate-800 min-h-screen flex font-sans antialiased">
 
-    <!-- Top Administrative Header (Enlarged & Prominent) -->
-    <header class="sticky top-0 z-[1050] bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-sm">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between min-h-[96px] py-3.5 sm:py-4">
-                
-                <!-- Logo & Civic Title (Enlarged) -->
-                <div class="flex items-center gap-4 sm:gap-5">
-                    <img src="assets/images/logo.png" alt="SorokSurokkha Logo" class="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-xs">
-                    <div class="flex flex-col">
-                        <div class="flex items-center gap-2.5 sm:gap-3 flex-wrap">
-                            <span class="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 tracking-tight" data-i18n="app_title">SorokSurokkha</span>
-                            <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wider px-2.5 sm:px-3 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 shadow-2xs" data-i18n="authority_badge">
-                                Road Authority
-                            </span>
-                        </div>
-                        <span class="text-xs sm:text-sm text-slate-500 font-semibold hidden sm:block mt-0.5" data-i18n="app_subtitle">Hazard Monitoring & Pothole Repair Management</span>
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="authority-sidebar-backdrop" onclick="toggleAuthorityMobileSidebar(false)"
+         class="fixed inset-0 z-[1090] bg-slate-900/40 backdrop-blur-2xs hidden lg:hidden"></div>
+
+    <!-- Hierarchical Grouped Left Sidebar -->
+    <aside id="authority-sidebar"
+           class="app-sidebar fixed lg:sticky top-0 left-0 z-[1100] h-screen w-64 shrink-0 flex flex-col justify-between -translate-x-full lg:translate-x-0 select-none">
+
+        <div class="flex flex-col flex-1 overflow-y-auto px-3 py-4">
+            <!-- Active View Title + Collapse Toggle -->
+            <div class="sidebar-header flex items-center justify-between px-2 mb-5">
+                <div class="sidebar-header-brand flex items-center gap-2.5 min-w-0">
+                    <div class="sidebar-brand-text flex flex-col min-w-0">
+                        <h1 id="authority-view-title" class="text-sm font-extrabold text-slate-900 tracking-tight truncate" data-i18n="sidebar_overview_title">Dashboard Overview</h1>
+                    </div>
+                </div>
+                <button type="button" onclick="toggleAuthoritySidebarCollapse()" title="Toggle Sidebar"
+                        class="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white transition cursor-pointer shrink-0">
+                    <i data-lucide="panel-left" class="w-4 h-4"></i>
+                </button>
+                <button type="button" onclick="toggleAuthorityMobileSidebar(false)" title="Close Menu"
+                        class="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white transition cursor-pointer shrink-0">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Group 1: Overview -->
+            <nav class="space-y-1" aria-label="Primary Navigation">
+                <button type="button" data-auth-nav="overview" onclick="switchAuthorityView('overview')"
+                        class="sidebar-nav-btn is-active">
+                    <span class="flex items-center gap-3 min-w-0">
+                        <i data-lucide="home" class="w-4 h-4 shrink-0"></i>
+                        <span class="sidebar-label truncate" data-i18n="nav_dashboard">Dashboard</span>
+                    </span>
+                </button>
+
+                <button type="button" data-auth-nav="profile" onclick="switchAuthorityView('profile')"
+                        class="sidebar-nav-btn">
+                    <span class="flex items-center gap-3 min-w-0">
+                        <i data-lucide="user-circle" class="w-4 h-4 shrink-0"></i>
+                        <span class="sidebar-label truncate" data-i18n="nav_profile">Profile</span>
+                    </span>
+                </button>
+            </nav>
+
+            <div class="border-t border-slate-200/90 my-3.5"></div>
+
+            <!-- Group 2: Operations & Analytics (Collapsible Submenus) -->
+            <nav class="space-y-1" aria-label="Operations Navigation">
+                <!-- Collapsible: Hazard Records -->
+                <div>
+                    <button type="button" onclick="toggleSidebarSubmenu('auth-sub-records', this)"
+                            class="sidebar-nav-btn" aria-expanded="true">
+                        <span class="flex items-center gap-3 min-w-0">
+                            <i data-lucide="database" class="w-4 h-4 shrink-0"></i>
+                            <span class="sidebar-label truncate" data-i18n="sidebar_hazard_records">Hazard Records</span>
+                        </span>
+                        <i data-lucide="chevron-up" class="sidebar-chevron w-4 h-4 text-slate-400 transition-transform duration-150 shrink-0"></i>
+                    </button>
+                    <div id="auth-sub-records" class="sidebar-submenu">
+                        <button type="button" data-auth-nav="records-all" onclick="switchAuthorityView('records', 'all')"
+                                class="sidebar-sub-btn">
+                            <span class="truncate" data-i18n="sidebar_all_reports">All Reports</span>
+                        </button>
+                        <button type="button" data-auth-nav="records-reported" onclick="switchAuthorityView('records', 'reported')"
+                                class="sidebar-sub-btn">
+                            <span class="truncate" data-i18n="sidebar_pending_review">Pending Review</span>
+                        </button>
+                        <button type="button" data-auth-nav="records-under_repair" onclick="switchAuthorityView('records', 'under_repair')"
+                                class="sidebar-sub-btn">
+                            <span class="truncate" data-i18n="sidebar_under_repair">Under Repair</span>
+                        </button>
+                        <button type="button" data-auth-nav="records-resolved" onclick="switchAuthorityView('records', 'resolved')"
+                                class="sidebar-sub-btn">
+                            <span class="truncate" data-i18n="sidebar_resolved">Resolved</span>
+                        </button>
+                        <button type="button" data-auth-nav="verified" onclick="switchAuthorityView('verified')"
+                                class="sidebar-sub-btn">
+                            <span class="truncate" data-i18n="sidebar_verified_repairs">Verified Repairs</span>
+                        </button>
                     </div>
                 </div>
 
-                <!-- Right Utility Bar (Enlarged) -->
-                <div class="flex items-center gap-3 sm:gap-4 flex-wrap justify-end">
-                    <!-- Segment of language changing (বাংলা / English) -->
-                    <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 select-none shadow-xs" role="group" aria-label="Language Selector">
-                        <button type="button" id="lang-btn-bn" onclick="setAppLanguage('bn')" 
-                                class="px-3 sm:px-4 py-2 rounded-lg transition-all duration-150 flex items-center gap-1.5 font-bold text-xs sm:text-sm text-slate-600 hover:text-slate-900 cursor-pointer">
+                <!-- Collapsible: Geo Analytics -->
+                <div>
+                    <button type="button" onclick="toggleSidebarSubmenu('auth-sub-analytics', this)"
+                            class="sidebar-nav-btn" aria-expanded="true">
+                        <span class="flex items-center gap-3 min-w-0">
+                            <i data-lucide="bar-chart-3" class="w-4 h-4 shrink-0"></i>
+                            <span class="sidebar-label truncate" data-i18n="sidebar_geo_analytics">Geo Analytics</span>
+                        </span>
+                        <i data-lucide="chevron-up" class="sidebar-chevron w-4 h-4 text-slate-400 transition-transform duration-150 shrink-0"></i>
+                    </button>
+                    <div id="auth-sub-analytics" class="sidebar-submenu">
+                        <button type="button" data-auth-nav="analytics-filter" onclick="switchAuthorityView('analytics', 'filter')"
+                                class="sidebar-sub-btn">
+                            <span class="truncate" data-i18n="sidebar_upazilla_density">Upazilla Density</span>
+                        </button>
+                        <button type="button" data-auth-nav="density-analysis" onclick="switchAuthorityView('density-analysis')"
+                                class="sidebar-sub-btn">
+                            <span class="truncate" data-i18n="sidebar_density_analysis">Density Analysis</span>
+                        </button>
+                    </div>
+                </div>
+            </nav>
+        </div>
+
+        <!-- Sidebar Footer: User Profile -->
+        <div class="border-t border-slate-200/90 p-3">
+            <?php if ($authUser): ?>
+                <div class="flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white/80 border border-slate-200/80">
+                    <div class="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center font-bold text-xs shrink-0">
+                        <?= strtoupper(substr($authUser['name'] ?? 'A', 0, 1)) ?>
+                    </div>
+                    <div class="sidebar-user-meta flex flex-col min-w-0">
+                        <span class="text-xs font-bold text-slate-800 truncate"><?= htmlspecialchars($authUser['name']) ?></span>
+                        <span class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider truncate"><?= htmlspecialchars($authUser['role']) ?></span>
+                    </div>
+                </div>
+            <?php else: ?>
+                <a href="login.php" class="sidebar-nav-btn bg-sky-600 text-white hover:bg-sky-500 hover:text-white">
+                    <span class="flex items-center gap-3 min-w-0">
+                        <i data-lucide="log-in" class="w-4 h-4 shrink-0"></i>
+                        <span class="sidebar-label truncate" data-i18n="nav_login">Sign In</span>
+                    </span>
+                </a>
+            <?php endif; ?>
+        </div>
+    </aside>
+
+    <!-- Right Content Shell -->
+    <div class="flex-1 flex flex-col min-w-0 min-h-screen">
+        <!-- Compact Top Utility Header -->
+        <header class="sticky top-0 z-[1040] bg-white/95 backdrop-blur-md border-b border-slate-200/90">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 min-h-[84px] py-3 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3.5 min-w-0">
+                    <button type="button" onclick="toggleAuthorityMobileSidebar(true)"
+                            class="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
+                        <i data-lucide="menu" class="w-5 h-5"></i>
+                    </button>
+                    <img src="assets/images/logo.png" alt="Sorok Surokkha Logo" class="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white p-1 border border-slate-200 shadow-2xs shrink-0">
+                    <div class="flex flex-col min-w-0">
+                        <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+                            <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight truncate" data-i18n="app_title">Sorok Surokkha</span>
+                            <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 shrink-0" data-i18n="authority_badge">Road Authority</span>
+                        </div>
+                        <span class="text-xs sm:text-sm text-slate-500 font-medium hidden sm:block truncate mt-0.5" data-i18n="app_subtitle">Hazard Monitoring & Pothole Repair Management</span>
+                    </div>
+                </div>
+
+                <!-- Right Utility Bar: Language Switcher (Left) + Logout (Right) -->
+                <div class="flex items-center gap-3 shrink-0">
+                    <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 select-none shadow-2xs" role="group" aria-label="Language Selector">
+                        <button type="button" id="lang-btn-bn" onclick="setAppLanguage('bn')"
+                                class="px-2.5 sm:px-3 py-1.5 rounded-lg transition-all duration-150 flex items-center gap-1 font-bold text-xs text-slate-600 hover:text-slate-900 cursor-pointer">
                             <span>বাংলা</span>
                         </button>
-                        <button type="button" id="lang-btn-en" onclick="setAppLanguage('en')" 
-                                class="px-3 sm:px-4 py-2 rounded-lg transition-all duration-150 flex items-center gap-1.5 font-bold text-xs sm:text-sm text-slate-600 hover:text-slate-900 cursor-pointer">
+                        <button type="button" id="lang-btn-en" onclick="setAppLanguage('en')"
+                                class="px-2.5 sm:px-3 py-1.5 rounded-lg transition-all duration-150 flex items-center gap-1 font-bold text-xs text-slate-600 hover:text-slate-900 cursor-pointer">
                             <span>English</span>
                         </button>
                     </div>
 
-
-
                     <?php if ($authUser): ?>
-                        <!-- User Profile Info & Logout -->
-                        <div class="flex items-center gap-2">
-                            <div class="hidden md:flex flex-col text-right">
-                                <span class="text-xs font-bold text-slate-800 leading-tight"><?= htmlspecialchars($authUser['name']) ?></span>
-                                <span class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider"><?= htmlspecialchars($authUser['role']) ?></span>
-                            </div>
-                            <button type="button" onclick="handleAuthorityLogout()" title="Sign Out"
-                                    class="p-2 sm:px-3 sm:py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer">
-                                <i data-lucide="log-out" class="w-4 h-4"></i>
-                                <span class="hidden sm:inline" data-i18n="nav_logout">Logout</span>
-                            </button>
-                        </div>
+                        <button type="button" onclick="handleAuthorityLogout()" title="Sign Out"
+                                class="px-3 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer">
+                            <i data-lucide="log-out" class="w-4 h-4"></i>
+                            <span class="hidden sm:inline" data-i18n="nav_logout">Logout</span>
+                        </button>
                     <?php else: ?>
-                        <a href="login.php" class="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 text-white transition shadow-sm cursor-pointer">
+                        <a href="login.php" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 text-white transition shadow-sm">
                             <i data-lucide="log-in" class="w-4 h-4"></i>
                             <span data-i18n="nav_login">Sign In</span>
                         </a>
                     <?php endif; ?>
                 </div>
-
             </div>
-        </div>
-    </header>
+        </header>
