@@ -425,8 +425,9 @@ function updateMapMarkers(reports) {
 
         bounds.push([lat, lng]);
 
-        const isVerified = (report.status || '').toLowerCase() === 'verified';
-        const isResolved = isVerified || (report.status || '').toLowerCase() === 'resolved';
+        const st = (report.status || '').toLowerCase();
+        const isVerified = st === 'verified' || st === 'verified_repaired';
+        const isResolved = isVerified || st === 'resolved' || st === 'repair_submitted';
         const color = isVerified ? '#059669' : getSeverityColor(report.severity, isResolved);
 
         const radiusMeters = report.severity === 'CRITICAL' ? 35 : (report.severity === 'HIGH' ? 25 : 18);
@@ -474,8 +475,8 @@ function updateMapMarkers(reports) {
         const isBn = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn');
 
         const popupHtml = `
-            <div class="w-72 overflow-hidden rounded-xl bg-white text-slate-800 text-xs shadow-md border border-slate-100 font-sans">
-                <div class="relative h-32 bg-slate-900 overflow-hidden">
+            <div class="w-64 overflow-hidden rounded-xl bg-white text-slate-800 text-xs shadow-md border border-slate-100 font-sans relative">
+                <div class="relative h-24 bg-slate-900 overflow-hidden">
                     <img src="${displayPhoto}" 
                          alt="Pothole" 
                          class="w-full h-full object-cover"
@@ -485,7 +486,7 @@ function updateMapMarkers(reports) {
                             <span>✅ ${isBn ? 'যাচাইকৃত মেরামত' : 'VERIFIED REPAIRED'}</span>
                         </span>
                     ` : `
-                        <span class="absolute top-2 right-2 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${getSeverityBadgeClass(report.severity)}">
+                        <span class="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${getSeverityBadgeClass(report.severity)}">
                             ${report.severity}
                         </span>
                     `}
@@ -494,11 +495,17 @@ function updateMapMarkers(reports) {
                     </span>
                 </div>
                 <div class="p-3 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="font-bold text-slate-900 font-mono">${report.id}</span>
-                        <span class="capitalize text-[10px] px-2 py-0.5 rounded font-bold ${isVerified ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">
-                            ${isVerified ? (isBn ? 'অনুমোদিত ও সম্পন্ন' : 'Verified & Closed') : (typeof translateStatus === 'function' ? translateStatus(report.status) : (report.status || 'reported').replace('_', ' '))}
-                        </span>
+                    <div class="flex items-center justify-between gap-1.5">
+                        <span class="font-bold text-slate-900 font-mono truncate">${report.id}</span>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="capitalize text-[10px] px-2 py-0.5 rounded font-bold ${isVerified ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">
+                                ${isVerified ? (isBn ? 'অনুমোদিত ও সম্পন্ন' : 'Verified & Closed') : (typeof translateStatus === 'function' ? translateStatus(report.status) : (report.status || 'reported').replace('_', ' '))}
+                            </span>
+                            <button type="button" onclick="if (typeof hazardMap !== 'undefined' && hazardMap) hazardMap.closePopup();" title="Close"
+                                    class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 border border-slate-200 flex items-center justify-center text-sm font-bold leading-none cursor-pointer transition">
+                                &times;
+                            </button>
+                        </div>
                     </div>
                     <p class="text-slate-600 font-medium" id="osm-road-${report.id}">${report.road_name || 'OpenStreetMap Road Survey Location'}</p>
                     
@@ -532,7 +539,7 @@ function updateMapMarkers(reports) {
             </div>
         `;
 
-        marker.bindPopup(popupHtml, { maxWidth: 290 });
+        marker.bindPopup(popupHtml, { closeButton: false, maxWidth: 290, autoPanPadding: L.point(24, 24) });
 
         marker.on('popupopen', async () => {
             const roadEl = document.getElementById(`osm-road-${report.id}`);
@@ -602,6 +609,9 @@ function fitAllHazardsOnMap(animate = true) {
  */
 function flyToReport(reportId) {
     if (!hazardMap) return;
+    if (typeof switchAuthorityView === 'function') {
+        switchAuthorityView('map');
+    }
 
     let marker = markerInstances[reportId];
     let latLng = null;
@@ -617,21 +627,21 @@ function flyToReport(reportId) {
 
     if (latLng) {
         userHasInteracted = true;
-        // 1. Smoothly scroll into the GIS map canvas
-        const mapSection = document.getElementById('hazard-map');
-        if (mapSection) {
-            mapSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-
-        // 2. Fly camera smoothly to exact coordinates
-        hazardMap.flyTo(latLng, 17.5, { animate: true, duration: 0.9 });
-
-        // 3. Open the interactive marker popup with details
+        // Wait briefly for overview layout to settle if switching from another sidebar tab
         setTimeout(() => {
+            hazardMap.stop();
+            hazardMap.invalidateSize(false);
+
+            const mapSection = document.getElementById('hazard-map');
+            if (mapSection) {
+                mapSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            hazardMap.setView(latLng, 17, { animate: false });
             if (marker) {
                 marker.openPopup();
             }
-        }, 900);
+        }, 120);
 
         // 4. Show confirmation notification toast
         if (typeof showToast === 'function') {
@@ -646,11 +656,15 @@ function flyToReport(reportId) {
 function flyToUpazillaLocation(lat, lng, upazillaName) {
     if (!hazardMap || !lat || !lng) return;
     userHasInteracted = true;
-    hazardMap.flyTo([lat, lng], 14.5, { animate: true, duration: 1.0 });
-    const mapSection = document.getElementById('hazard-map');
-    if (mapSection) {
-        mapSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    setTimeout(() => {
+        hazardMap.stop();
+        hazardMap.invalidateSize(false);
+        hazardMap.setView([lat, lng], 14.5, { animate: false });
+        const mapSection = document.getElementById('hazard-map');
+        if (mapSection) {
+            mapSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }, 120);
     if (typeof showToast === 'function') {
         showToast('📍 Focused GIS Map on ' + upazillaName + ' Upazilla cluster.');
     }
@@ -843,7 +857,7 @@ function renderAuthorityPosition(lat, lng, accuracy = 25, shouldCenter = false, 
 
     updateNearestHazardDisplay();
 
-    if (shouldCenter) {
+    if (shouldCenter && !userHasInteracted && !window._deepLinkHandled) {
         userHasInteracted = true;
         hazardMap.flyTo([lat, lng], 16, { animate: true, duration: 0.8 });
     }

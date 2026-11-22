@@ -76,6 +76,18 @@ function initCrewMap() {
         new ResizeObserver(() => crewHazardMap && crewHazardMap.invalidateSize()).observe(mapElement);
     }
 
+    // Always center the map on the opened hazard popup so it never gets clipped at the bottom
+    crewHazardMap.on('popupopen', (e) => {
+        if (window._skipNextPopupCenter) {
+            window._skipNextPopupCenter = false;
+            return;
+        }
+        const source = e.popup && e.popup._source;
+        if (source && source !== crewLocationMarker && typeof source.getLatLng === 'function') {
+            centerMapOnPopup(source.getLatLng(), null, true);
+        }
+    });
+
     // 1. Immediately place Crew Live Location Marker with ZERO delay so the map is NEVER empty
     useDefaultCrewPosition();
 
@@ -162,17 +174,23 @@ function updateCrewMapMarkers(reports) {
         const marker = L.marker([lat, lng], { icon: customIcon });
 
         // Popup HTML
-        const isVerified = (status === 'verified');
+        const isVerified = (status === 'verified' || status === 'verified_repaired');
         const statusBadge = isVerified ? (currentAppLang === 'bn' ? 'যাচাইকৃত ও অনুমোদিত' : 'Verified & Approved') : (typeof translateStatus === 'function' ? translateStatus(status) : status.replace('_', ' '));
         const displayPhoto = (isVerified && report.repair_image_url) ? report.repair_image_url : (report.image_url || '');
 
         const popupHtml = `
             <div class="p-2.5 max-w-[270px] text-xs font-sans">
                 <div class="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-100">
-                    <span class="font-mono font-bold text-slate-800">${report.id}</span>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isVerified ? 'bg-emerald-100 text-emerald-800' : ''}" style="${isVerified ? '' : `background:${pinColor}22; color:${pinColor}`}">
-                        ${isVerified ? '✅ VERIFIED' : sev}
-                    </span>
+                    <span class="font-mono font-bold text-slate-800 truncate">${report.id}</span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isVerified ? 'bg-emerald-100 text-emerald-800' : ''}" style="${isVerified ? '' : `background:${pinColor}22; color:${pinColor}`}">
+                            ${isVerified ? '✅ VERIFIED' : sev}
+                        </span>
+                        <button type="button" onclick="if (typeof crewHazardMap !== 'undefined' && crewHazardMap) crewHazardMap.closePopup();" title="Close"
+                                class="w-5 h-5 rounded-md bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 border border-slate-200 flex items-center justify-center text-xs font-bold leading-none cursor-pointer transition">
+                            &times;
+                        </button>
+                    </div>
                 </div>
                 <div class="font-semibold text-slate-900 mb-1">
                     ${report.road_name || 'Survey Route Segment'}
@@ -211,13 +229,13 @@ function updateCrewMapMarkers(reports) {
             </div>
         `;
 
-        marker.bindPopup(popupHtml);
+        marker.bindPopup(popupHtml, { closeButton: false, maxWidth: 280, autoPan: false });
         crewMarkersLayer.addLayer(marker);
         crewMarkerInstances[report.id] = marker;
     });
 
     // Auto-fit bounds so all hazards AND the crew location marker are framed comfortably!
-    if (validLatLngs.length > 0) {
+    if (validLatLngs.length > 0 && !window._crewDeepLinkHandled && !window._crewUserInteracted) {
         const bounds = L.latLngBounds(validLatLngs);
         if (currentCrewCoords) {
             bounds.extend(currentCrewCoords);
@@ -475,6 +493,19 @@ function toggleCrewLiveTracking() {
 }
 
 /**
+ * Center the map so the marker and its upward-opening popup sit in the middle of the viewport.
+ */
+function centerMapOnPopup(latLng, zoom = null, animate = true) {
+    if (!crewHazardMap || !latLng) return;
+    const targetZoom = zoom !== null ? zoom : crewHazardMap.getZoom();
+    const point = crewHazardMap.project(latLng, targetZoom);
+    // Offset center ~95px north so the ~280px popup above the marker is vertically centered
+    const offsetPoint = L.point(point.x, point.y - 95);
+    const targetCenter = crewHazardMap.unproject(offsetPoint, targetZoom);
+    crewHazardMap.setView(targetCenter, targetZoom, { animate });
+}
+
+/**
  * 5. Fly directly to a specific report on table click (Live Map Navigation)
  */
 function flyToCrewReport(reportId) {
@@ -488,27 +519,27 @@ function flyToCrewReport(reportId) {
     } else {
         const rep = (window.allCrewReports || []).find(x => x.id === reportId);
         if (rep && rep.latitude && rep.longitude) {
-            latLng = [parseFloat(rep.latitude), parseFloat(rep.longitude)];
+            latLng = L.latLng(parseFloat(rep.latitude), parseFloat(rep.longitude));
         }
     }
 
     if (latLng) {
-        const mapSection = document.getElementById('crew-gis-section');
-        if (mapSection) {
-            const headerHeight = document.querySelector('header')?.offsetHeight || 100;
-            const elementPosition = mapSection.getBoundingClientRect().top;
-            const offsetPosition = elementPosition + window.pageYOffset - headerHeight - 16;
-            window.scrollTo({
-                top: offsetPosition,
-                behavior: 'smooth'
-            });
-        }
-
-        crewHazardMap.flyTo(latLng, 17.5, { animate: true, duration: 0.9 });
-
+        window._crewUserInteracted = true;
         setTimeout(() => {
-            if (marker) marker.openPopup();
+            crewHazardMap.stop();
+            crewHazardMap.invalidateSize(false);
+
+            const mapSection = document.getElementById('crew-gis-section');
+            if (mapSection) {
+                mapSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            centerMapOnPopup(latLng, 17, false);
+            if (marker) {
+                window._skipNextPopupCenter = true;
+                marker.openPopup();
+            }
             lucide.createIcons();
-        }, 950);
+        }, 220);
     }
 }
