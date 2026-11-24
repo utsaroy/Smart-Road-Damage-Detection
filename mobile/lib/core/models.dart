@@ -421,10 +421,11 @@ class DamageReport {
       latitude: (map['latitude'] as num).toDouble(),
       longitude: (map['longitude'] as num).toDouble(),
       address: map['address'] as String? ?? 'Unknown Location',
-      timestamp: DateTime.tryParse(map['timestamp'] as String? ??
-              map['created_at'] as String? ??
-              '') ??
-          DateTime.now(),
+      timestamp: (DateTime.tryParse(map['timestamp'] as String? ??
+                  map['created_at'] as String? ??
+                  '') ??
+              DateTime.now())
+          .toLocal(),
       status: map['status'] as String? ?? 'detected',
       confidenceScore:
           ((map['confidenceScore'] ?? map['confidence_score']) as num?)
@@ -468,12 +469,13 @@ class DamageReport {
                   ?.toInt() ??
               0,
       resolveVotedUserIds: resolveVotedList,
-      lastVerifiedAt: DateTime.tryParse(map['lastVerifiedAt'] as String? ??
-              map['last_verified_at'] as String? ??
-              '') ??
-          DateTime.tryParse(map['timestamp'] as String? ??
-              map['created_at'] as String? ??
-              ''),
+      lastVerifiedAt: (DateTime.tryParse(map['lastVerifiedAt'] as String? ??
+                  map['last_verified_at'] as String? ??
+                  '') ??
+              DateTime.tryParse(map['timestamp'] as String? ??
+                  map['created_at'] as String? ??
+                  ''))
+          ?.toLocal(),
       parentReportId:
           (map['parentReportId'] ?? map['parent_report_id']) as String?,
       division: map['division'] as String?,
@@ -850,11 +852,13 @@ class RepairProofRecord {
       materialsUsed: mats,
       repairCostBdt: (proofMap['repair_cost_bdt'] as num?)?.toDouble() ?? 0.0,
       crewNotes: proofMap['crew_notes']?.toString(),
-      submittedAt: DateTime.tryParse(proofMap['submitted_at']?.toString() ?? '') ??
-          DateTime.now(),
+      submittedAt: (DateTime.tryParse(proofMap['submitted_at']?.toString() ?? '') ??
+              DateTime.now())
+          .toLocal(),
       engineerDecision: verificationMap?['status']?.toString(),
       engineerRemarks: verificationMap?['engineer_remarks']?.toString(),
-      verifiedAt: DateTime.tryParse(verificationMap?['verified_at']?.toString() ?? ''),
+      verifiedAt: DateTime.tryParse(verificationMap?['verified_at']?.toString() ?? '')
+          ?.toLocal(),
     );
   }
 }

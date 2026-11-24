@@ -100,8 +100,9 @@ class LocaleService extends ChangeNotifier {
 
   /// Formats a DateTime cleanly in English or Bangla
   String formatDate(DateTime dt) {
-    final day = isBangla ? toBengaliDigits(dt.day) : dt.day.toString();
-    final year = isBangla ? toBengaliDigits(dt.year) : dt.year.toString();
+    final localDt = dt.toLocal();
+    final day = isBangla ? toBengaliDigits(localDt.day) : localDt.day.toString();
+    final year = isBangla ? toBengaliDigits(localDt.year) : localDt.year.toString();
     const enMonths = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
@@ -110,7 +111,8 @@ class LocaleService extends ChangeNotifier {
       'জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
       'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'
     ];
-    final monthStr = isBangla ? bnMonths[dt.month - 1] : enMonths[dt.month - 1];
+    final monthStr =
+        isBangla ? bnMonths[localDt.month - 1] : enMonths[localDt.month - 1];
     return '$day $monthStr $year';
   }
 

@@ -628,8 +628,9 @@ class SyncService extends ChangeNotifier {
       latitude: (map['latitude'] as num).toDouble(),
       longitude: (map['longitude'] as num).toDouble(),
       address: map['address']?.toString() ?? 'Reported Hazard',
-      timestamp: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
-          DateTime.now(),
+      timestamp: (DateTime.tryParse(map['created_at']?.toString() ?? '') ??
+              DateTime.now())
+          .toLocal(),
       status: map['status']?.toString() ?? 'pending',
       confidenceScore:
           (map['confidence_score'] as num?)?.toDouble() ?? 0.85,
@@ -657,7 +658,9 @@ class SyncService extends ChangeNotifier {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
-      lastVerifiedAt: DateTime.tryParse(map['last_verified_at']?.toString() ?? ''),
+      lastVerifiedAt:
+          DateTime.tryParse(map['last_verified_at']?.toString() ?? '')
+              ?.toLocal(),
       parentReportId: map['parent_report_id']?.toString(),
       division: map['division']?.toString(),
       district: map['district']?.toString(),
