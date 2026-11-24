@@ -57,15 +57,21 @@ class MainActivity : FlutterActivity() {
                 "playAlert" -> {
                     val title = call.argument<String>("title") ?: "⚠️ Road Hazard Alert"
                     val message = call.argument<String>("message") ?: "Approaching road damage in your area."
+                    val hazardId = call.argument<String>("hazardId")
                     val showNotification = call.argument<Boolean>("notification") ?: true
+                    val sound = call.argument<Boolean>("sound") ?: true
                     val vibrate = call.argument<Boolean>("vibrate") ?: true
 
                     if (vibrate) {
                         triggerHapticVibration()
                     }
 
+                    if (sound && (!showNotification || !isNotificationPermissionGranted())) {
+                        playAlertTone()
+                    }
+
                     if (showNotification && isNotificationPermissionGranted()) {
-                        showSystemNotification(title, message)
+                        showSystemNotification(title, message, hazardId, sound)
                     }
 
                     result.success(true)
@@ -123,42 +129,64 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
     }
 
-    private fun showSystemNotification(title: String, message: String) {
+    private fun playAlertTone() {
         try {
-            val channelId = "road_hazard_alerts"
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            RingtoneManager.getRingtone(applicationContext, uri)?.play()
+        } catch (_: Exception) {}
+    }
+
+    private fun showSystemNotification(
+        title: String,
+        message: String,
+        hazardId: String? = null,
+        playSound: Boolean = true
+    ) {
+        try {
+            val channelId = if (playSound) "road_hazard_alerts" else "road_hazard_alerts_silent"
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                val audioAttributes = AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                    .build()
-
                 val channel = NotificationChannel(
                     channelId,
-                    "Road Hazard Alerts",
+                    if (playSound) "Road Hazard Alerts" else "Road Hazard Silent Alerts",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "High-priority warning notifications for road potholes and damage"
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 350, 150, 450)
-                    setSound(soundUri, audioAttributes)
+                    if (playSound) {
+                        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        val audioAttributes = AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                            .build()
+                        setSound(soundUri, audioAttributes)
+                    } else {
+                        setSound(null, null)
+                    }
                 }
                 manager.createNotificationChannel(channel)
             }
 
-            val notification = NotificationCompat.Builder(this, channelId)
+            val builder = NotificationCompat.Builder(this, channelId)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
-                .build()
 
-            manager.notify((System.currentTimeMillis() % 100000).toInt(), notification)
+            if (!playSound) {
+                builder.setSilent(true)
+            }
+
+            val notificationId = if (!hazardId.isNullOrEmpty()) {
+                (hazardId.hashCode() and 0x7FFFFFFF)
+            } else {
+                (System.currentTimeMillis() % 100000).toInt()
+            }
+            manager.notify(notificationId, builder.build())
         } catch (_: Exception) {}
     }
 }

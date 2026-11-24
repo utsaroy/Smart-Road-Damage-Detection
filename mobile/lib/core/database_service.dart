@@ -24,7 +24,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: _onCreate,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -92,6 +92,14 @@ class DatabaseService {
             await db.execute('ALTER TABLE damage_reports ADD COLUMN engineerNotes TEXT');
           } catch (_) {}
         }
+        if (oldVersion < 6) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN visualHash TEXT');
+          } catch (_) {}
+          try {
+            await db.execute("ALTER TABLE damage_reports ADD COLUMN galleryPhotos TEXT DEFAULT '[]'");
+          } catch (_) {}
+        }
       },
     );
   }
@@ -140,7 +148,9 @@ class DatabaseService {
         roadName TEXT,
         priorityScore REAL DEFAULT 0.0,
         isFalseDetection INTEGER DEFAULT 0,
-        engineerNotes TEXT
+        engineerNotes TEXT,
+        visualHash TEXT,
+        galleryPhotos TEXT DEFAULT '[]'
       )
     ''');
 

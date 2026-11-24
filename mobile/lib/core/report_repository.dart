@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'database_service.dart';
 import 'models.dart';
 import 'auth_service.dart';
+import 'compass_service.dart';
 import 'sync_service.dart';
 
 /// Repository managing reports, alerts, user stats, and app settings.
@@ -31,9 +32,11 @@ class ReportRepository extends ChangeNotifier {
   bool _vibrationEnabled = true;
   bool _pushNotificationsEnabled = true;
   bool _criticalOnlyAlerts = false;
-  String _aiModel = 'best.tflite (YOLOv8 On-Device)';
+  String _aiModel = 'RTT_float32.tflite (YOLOv8 On-Device)';
   bool _autoGpsTagging = true;
   bool _highResCapture = true;
+  double _kmCovered = 0.0;
+  Timer? _kmDebounce;
 
   // Getters
   List<DamageReport> get reports => List.unmodifiable(_reports);
@@ -97,8 +100,7 @@ class ReportRepository extends ChangeNotifier {
   }
 
   List<DamageReport> get detectedReports => _reports
-      .where((r) =>
-          r.status.toLowerCase() != 'pending' && !isNoDamageType(r.damageType))
+      .where((r) => !r.isRejected && !isNoDamageType(r.damageType))
       .toList();
 
   List<HazardAlert> get alertsInRadius {
@@ -114,8 +116,14 @@ class ReportRepository extends ChangeNotifier {
   }
 
   /// Returns active road hazards physically within [alertRadius] of [userLocation].
-  /// Real geodesic distance is computed dynamically for each hazard using Haversine formula.
-  List<MapHazardItem> getAlertsNearLocation(LatLng userLocation) {
+  /// When [headingDegrees] is provided and [forwardOnly] is enabled, hazards
+  /// beyond 15m behind the driver's forward [coneHalfAngleDeg] cone are filtered out.
+  List<MapHazardItem> getAlertsNearLocation(
+    LatLng userLocation, {
+    double? headingDegrees,
+    double coneHalfAngleDeg = 65.0,
+    bool forwardOnly = false,
+  }) {
     if (!_radarActive) return [];
 
     final all = getMapHazardItems(userLocation);
@@ -123,8 +131,10 @@ class ReportRepository extends ChangeNotifier {
       // Clean roads or non-hazards must never trigger alerts
       if (isNoDamageType(item.damageType)) return false;
 
-      // Must not be resolved
-      if (item.sourceReport?.status.toLowerCase() == 'resolved') return false;
+      // Must not be resolved or closed
+      if (item.isResolved || (item.sourceReport?.isClosed ?? false)) {
+        return false;
+      }
 
       // Must be physically within the configured alert radius
       if (item.distanceMeters > _alertRadius) return false;
@@ -136,10 +146,48 @@ class ReportRepository extends ChangeNotifier {
         return false;
       }
 
+      // Optional forward-cone filtering when compass/GPS course is reliable
+      if (forwardOnly &&
+          headingDegrees != null &&
+          item.distanceMeters > 15.0) {
+        final ahead = CompassService.isAheadInCone(
+          userLat: userLocation.latitude,
+          userLng: userLocation.longitude,
+          targetLat: item.latitude,
+          targetLng: item.longitude,
+          headingDeg: headingDegrees,
+          halfConeDeg: coneHalfAngleDeg,
+        );
+        if (!ahead) return false;
+      }
+
       return true;
     }).toList();
 
-    inRadius.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
+    inRadius.sort((a, b) {
+      if (headingDegrees != null) {
+        final aAhead = a.distanceMeters <= 15.0 ||
+            CompassService.isAheadInCone(
+              userLat: userLocation.latitude,
+              userLng: userLocation.longitude,
+              targetLat: a.latitude,
+              targetLng: a.longitude,
+              headingDeg: headingDegrees,
+              halfConeDeg: coneHalfAngleDeg,
+            );
+        final bAhead = b.distanceMeters <= 15.0 ||
+            CompassService.isAheadInCone(
+              userLat: userLocation.latitude,
+              userLng: userLocation.longitude,
+              targetLat: b.latitude,
+              targetLng: b.longitude,
+              headingDeg: headingDegrees,
+              halfConeDeg: coneHalfAngleDeg,
+            );
+        if (aAhead != bAhead) return aAhead ? -1 : 1;
+      }
+      return a.distanceMeters.compareTo(b.distanceMeters);
+    });
     return inRadius;
   }
 
@@ -170,7 +218,9 @@ class ReportRepository extends ChangeNotifier {
   }) {
     final all = getMapHazardItems(LatLng(latitude, longitude));
     return all.where((item) {
-      if (item.sourceReport?.status.toLowerCase() == 'resolved') return false;
+      if (item.isResolved || (item.sourceReport?.isClosed ?? false)) {
+        return false;
+      }
       if (item.distanceMeters > thresholdMeters) return false;
       if (damageType != null && damageType.isNotEmpty) {
         final d1 = item.damageType.toLowerCase().replaceAll(' ', '');
@@ -249,6 +299,8 @@ class ReportRepository extends ChangeNotifier {
           verificationCount: report.verificationCount,
           resolveVotesCount: report.resolveVotesCount,
           parentReportId: report.parentReportId,
+          visualHash: report.visualHash,
+          galleryPhotos: report.galleryPhotos,
         ),
       );
     }
@@ -296,6 +348,9 @@ class ReportRepository extends ChangeNotifier {
         if (item.parentReportId != null && item.parentReportId == c.id) return true;
         if (c.parentReportId != null && c.parentReportId == item.id) return true;
 
+        // Active hazards must never be swallowed into already-repaired/resolved pins
+        if (c.isResolved != item.isResolved) return false;
+
         final dist = distanceBetween(c.latitude, c.longitude, item.latitude, item.longitude);
         if (dist <= 18.0) {
           final t1 = c.damageType.toLowerCase();
@@ -312,20 +367,36 @@ class ReportRepository extends ChangeNotifier {
       if (matchIdx == -1) {
         clustered.add(item);
       } else {
-        final target = clustered[matchIdx];
+        final existingCluster = clustered[matchIdx];
+        // Prefer root parent report over child verification duplicate as canonical pin
+        final preferItemAsMaster =
+            existingCluster.parentReportId == item.id && item.parentReportId == null;
+        final target = preferItemAsMaster ? item : existingCluster;
+        final secondary = preferItemAsMaster ? existingCluster : item;
+
         // Accurate vote count: take true maximum rather than blind addition,
         // avoiding artificial vote inflation from linked duplicate captures and synthesized alerts.
-        final finalVerifications = math.max(target.verificationCount, item.verificationCount);
-        final finalResolves = math.max(target.resolveVotesCount, item.resolveVotesCount);
-        final isUser = target.isUserCapture || item.isUserCapture;
+        final finalVerifications =
+            math.max(target.verificationCount, secondary.verificationCount);
+        final finalResolves =
+            math.max(target.resolveVotesCount, secondary.resolveVotesCount);
+        final isUser = target.isUserCapture || secondary.isUserCapture;
         final bestImage = (target.imagePath != null && target.imagePath!.isNotEmpty)
             ? target.imagePath
-            : item.imagePath;
+            : secondary.imagePath;
 
-        final baseSource = target.sourceReport ?? item.sourceReport;
+        final combinedGallery = <String>[];
+        for (final p in [...target.galleryPhotos, ...secondary.galleryPhotos]) {
+          if (p.isNotEmpty && !combinedGallery.contains(p) && p != bestImage) {
+            combinedGallery.add(p);
+          }
+        }
+
+        final baseSource = target.sourceReport ?? secondary.sourceReport;
         final bestSourceReport = baseSource?.copyWith(
           verificationCount: finalVerifications,
           resolveVotesCount: finalResolves,
+          galleryPhotos: combinedGallery,
         );
 
         clustered[matchIdx] = MapHazardItem(
@@ -336,8 +407,10 @@ class ReportRepository extends ChangeNotifier {
           latitude: target.latitude,
           longitude: target.longitude,
           address: target.address,
-          timestamp: target.timestamp.isAfter(item.timestamp) ? target.timestamp : item.timestamp,
-          confidence: math.max(target.confidence, item.confidence),
+          timestamp: target.timestamp.isAfter(secondary.timestamp)
+              ? target.timestamp
+              : secondary.timestamp,
+          confidence: math.max(target.confidence, secondary.confidence),
           imagePath: bestImage,
           isUserCapture: isUser,
           sourceReport: bestSourceReport,
@@ -345,6 +418,8 @@ class ReportRepository extends ChangeNotifier {
           verificationCount: finalVerifications,
           resolveVotesCount: finalResolves,
           parentReportId: target.parentReportId,
+          visualHash: target.visualHash ?? secondary.visualHash,
+          galleryPhotos: combinedGallery,
         );
       }
     }
@@ -399,7 +474,7 @@ class ReportRepository extends ChangeNotifier {
       } else if (savedReports.isNotEmpty) {
         // Synthesize alerts for active reports if none stored
         _alerts = savedReports
-            .where((r) => r.status.toLowerCase() != 'resolved')
+            .where((r) => !r.isClosed && !isNoDamageType(r.damageType))
             .map(
               (r) => HazardAlert(
                 id: 'HZD-${r.id}',
@@ -446,6 +521,10 @@ class ReportRepository extends ChangeNotifier {
       if (savedSettings.containsKey('highResCapture')) {
         _highResCapture = savedSettings['highResCapture'] == 'true';
       }
+      if (savedSettings.containsKey('kmCovered')) {
+        _kmCovered =
+            double.tryParse(savedSettings['kmCovered']!) ?? _kmCovered;
+      }
 
       _recalculateStats();
       _isInitialized = true;
@@ -456,18 +535,20 @@ class ReportRepository extends ChangeNotifier {
   }
 
   void _recalculateStats() {
-    final resolvedCount =
-        _reports.where((r) => r.status.toLowerCase() == 'resolved').length;
-    final detectedCount =
-        _reports.where((r) => r.status.toLowerCase() == 'detected').length;
-    final pendingCount = _reports
-        .where(
-          (r) =>
-              r.status.toLowerCase() == 'pending' ||
-              r.status.toLowerCase() == 'processing' ||
-              r.status.toLowerCase() == 'pending_resolution',
-        )
+    final resolvedCount = _reports.where((r) => r.isResolved).length;
+    final detectedCount = _reports
+        .where((r) => !r.isClosed && !isNoDamageType(r.damageType))
         .length;
+    final pendingCount = _reports.where((r) {
+      if (r.isClosed) return false;
+      final s = r.status.toLowerCase();
+      return r.isPendingResolution ||
+          s == 'pending' ||
+          s == 'processing' ||
+          s == 'assigned' ||
+          s == 'under_repair' ||
+          s == 'rework_required';
+    }).length;
 
     _stats = UserStats(
       totalCaptures: _reports.length,
@@ -475,8 +556,26 @@ class ReportRepository extends ChangeNotifier {
       pendingProcessing: pendingCount,
       resolvedIssues: resolvedCount,
       alertsTriggered: _alerts.length,
-      kmCovered: 0.0,
+      kmCovered: double.parse(_kmCovered.toStringAsFixed(2)),
     );
+  }
+
+  /// Accumulates realistic road movement deltas (filtering GPS jitter & teleport jumps)
+  void recordDistanceTraveled(double deltaMeters) {
+    if (deltaMeters < 4.0 || deltaMeters > 400.0 || !deltaMeters.isFinite) {
+      return;
+    }
+    _kmCovered += deltaMeters / 1000.0;
+    _recalculateStats();
+    notifyListeners();
+
+    _kmDebounce?.cancel();
+    _kmDebounce = Timer(const Duration(seconds: 3), () {
+      DatabaseService.instance.saveSetting(
+        'kmCovered',
+        _kmCovered.toStringAsFixed(4),
+      );
+    });
   }
 
   Timer? _radiusDebounce;
@@ -547,7 +646,7 @@ class ReportRepository extends ChangeNotifier {
   Future<void> addReport(DamageReport report) async {
     _reports.insert(0, report);
     HazardAlert? alert;
-    if (report.status.toLowerCase() != 'resolved') {
+    if (!report.isClosed && !isNoDamageType(report.damageType)) {
       alert = HazardAlert(
         id: 'HZD-${report.id}',
         title: '${report.severity} ${report.damageType}',
@@ -574,7 +673,12 @@ class ReportRepository extends ChangeNotifier {
 
   /// Upvotes / confirms that an existing hazard is still present.
   /// Prevents double voting by checking [upvotedUserIds].
-  Future<bool> upvoteHazard(String hazardId, {String? userId, String? photoPath}) async {
+  Future<bool> upvoteHazard(
+    String hazardId, {
+    String? userId,
+    String? photoPath,
+    bool syncRemote = true,
+  }) async {
     final voterId = userId ??
         AuthService.instance.currentUser?.id ??
         AuthService.instance.displayName;
@@ -619,6 +723,14 @@ class ReportRepository extends ChangeNotifier {
       }
       if (voterId.isNotEmpty) currentVoters.add(voterId);
 
+      final updatedGallery = List<String>.from(current.galleryPhotos);
+      if (photoPath != null &&
+          photoPath.isNotEmpty &&
+          !updatedGallery.contains(photoPath) &&
+          photoPath != current.imagePath) {
+        updatedGallery.add(photoPath);
+      }
+
       final updated = current.copyWith(
         verificationCount: current.verificationCount + 1,
         upvotedUserIds: currentVoters,
@@ -626,12 +738,15 @@ class ReportRepository extends ChangeNotifier {
         imagePath: (current.imagePath == null || current.imagePath!.isEmpty)
             ? photoPath
             : current.imagePath,
+        galleryPhotos: updatedGallery,
       );
 
       _reports[idx] = updated;
       notifyListeners();
       await DatabaseService.instance.updateReport(updated);
-      SyncService.instance.syncReport(updated);
+      if (syncRemote) {
+        SyncService.instance.syncReport(updated);
+      }
       return true;
     }
     return false;
@@ -639,7 +754,11 @@ class ReportRepository extends ChangeNotifier {
 
   /// Casts a citizen vote that this hazard defect has been repaired/fixed.
   /// Marks status as 'pending_resolution' for municipal authority confirmation.
-  Future<bool> voteResolveHazard(String hazardId, {String? userId}) async {
+  Future<bool> voteResolveHazard(
+    String hazardId, {
+    String? userId,
+    bool syncRemote = true,
+  }) async {
     final voterId = userId ??
         AuthService.instance.currentUser?.id ??
         AuthService.instance.displayName;
@@ -686,14 +805,16 @@ class ReportRepository extends ChangeNotifier {
       final updated = current.copyWith(
         resolveVotesCount: current.resolveVotesCount + 1,
         resolveVotedUserIds: resolveVoters,
-        status: current.status.toLowerCase() == 'resolved' ? 'resolved' : 'pending_resolution',
+        status: current.isResolved ? current.status : 'pending_resolution',
         lastVerifiedAt: DateTime.now(),
       );
 
       _reports[idx] = updated;
       notifyListeners();
       await DatabaseService.instance.updateReport(updated);
-      SyncService.instance.syncReport(updated);
+      if (syncRemote) {
+        SyncService.instance.syncReport(updated);
+      }
       return true;
     }
     return false;
@@ -712,8 +833,7 @@ class ReportRepository extends ChangeNotifier {
     final idx = _reports.indexWhere((r) => r.id == reportId);
     if (idx != -1) {
       final current = _reports[idx];
-      final newStatus =
-          current.status.toLowerCase() == 'resolved' ? 'detected' : 'resolved';
+      final newStatus = current.isResolved ? 'detected' : 'resolved';
       _reports[idx] = current.copyWith(status: newStatus);
 
       final alertIdx = _alerts.indexWhere((a) => a.id == 'HZD-$reportId');

@@ -94,7 +94,11 @@ void showHazardDetailSheet(
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              loc.isBangla ? 'আপনার ক্যাপচার' : 'Your Capture',
+                              hazard.allPhotos.length > 1
+                                  ? (loc.isBangla
+                                      ? '${loc.toBengaliDigits(hazard.allPhotos.length)}টি ফটো ইতিহাস'
+                                      : '${hazard.allPhotos.length} History Photos')
+                                  : (loc.isBangla ? 'আপনার ক্যাপচার' : 'Your Capture'),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 10,
@@ -108,6 +112,41 @@ void showHazardDetailSheet(
                   ],
                 ),
               ),
+              if (hazard.allPhotos.length > 1) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 44,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: hazard.allPhotos.length,
+                    separatorBuilder: (context, index) => const SizedBox(width: 6),
+                    itemBuilder: (ctx, idx) {
+                      final path = hazard.allPhotos[idx];
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: idx == 0
+                                  ? AppTheme.accentOrange
+                                  : AppTheme.borderMedium,
+                              width: 1.2,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: ReportImage(
+                            imagePath: path,
+                            width: 44,
+                            height: 44,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
             ],
 

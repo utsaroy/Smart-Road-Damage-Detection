@@ -51,6 +51,11 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
   MapHazardItem? _selectedItem;
   final bool _showRadiusRing = true;
   String _mapStyle = 'streets'; // 'streets', 'dark', 'satellite'
+  double _currentZoom = 15.5;
+  String _statusFilter = 'All'; // 'All', 'Active', 'Under Repair', 'Verified Fixed'
+  String _searchQuery = '';
+  bool _showSearchBar = false;
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -64,6 +69,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
 
     if (widget.initialFocusLocation != null) {
       _userLocation = widget.initialFocusLocation!;
+      _currentZoom = 16.5;
     }
 
     _pulseController = AnimationController(
@@ -117,6 +123,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
   void dispose() {
     _positionSub?.cancel();
     _compassSub?.cancel();
+    _searchController.dispose();
     _pulseController.dispose();
     _mapController.dispose();
     super.dispose();
@@ -182,6 +189,152 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
     }
   }
 
+  List<MapHazardItem> _filterMapItems(List<MapHazardItem> items) {
+    return items.where((item) {
+      final status = item.sourceReport?.status.toLowerCase() ?? 'detected';
+      final bool matchesStatus;
+      switch (_statusFilter) {
+        case 'Active':
+          matchesStatus = !item.isResolved &&
+              status != 'assigned' &&
+              status != 'under_repair' &&
+              status != 'repair_submitted';
+          break;
+        case 'Under Repair':
+          matchesStatus = status == 'assigned' ||
+              status == 'under_repair' ||
+              status == 'repair_submitted' ||
+              item.isPendingResolution;
+          break;
+        case 'Verified Fixed':
+          matchesStatus = item.isResolved;
+          break;
+        default:
+          matchesStatus = true;
+      }
+
+      final q = _searchQuery.trim().toLowerCase();
+      final matchesSearch = q.isEmpty ||
+          item.damageType.toLowerCase().contains(q) ||
+          item.address.toLowerCase().contains(q) ||
+          item.severity.toLowerCase().contains(q) ||
+          (item.sourceReport?.district?.toLowerCase().contains(q) ?? false) ||
+          (item.sourceReport?.upazilla?.toLowerCase().contains(q) ?? false);
+
+      return matchesStatus && matchesSearch;
+    }).toList();
+  }
+
+  List<Marker> _buildHazardMarkers(List<MapHazardItem> items) {
+    // At zoomed-out viewports (< 14.0), group nearby pins into count cluster badges
+    if (_currentZoom < 14.0 && items.length > 3) {
+      final double zoomDelta = (14.0 - _currentZoom).clamp(0.2, 10.0);
+      final double cellSizeDeg = 0.008 * math.pow(1.65, zoomDelta);
+      final Map<String, List<MapHazardItem>> buckets = {};
+
+      for (final item in items) {
+        final gx = (item.latitude / cellSizeDeg).floor();
+        final gy = (item.longitude / cellSizeDeg).floor();
+        buckets.putIfAbsent('$gx:$gy', () => []).add(item);
+      }
+
+      return buckets.values.map((group) {
+        if (group.length == 1) {
+          final item = group.first;
+          return _buildSingleMarker(item);
+        }
+
+        double sumLat = 0;
+        double sumLng = 0;
+        int maxSeverityRank = 0;
+        for (final g in group) {
+          sumLat += g.latitude;
+          sumLng += g.longitude;
+          final rank = switch (g.severity.toLowerCase()) {
+            'critical' => 4,
+            'high' => 3,
+            'medium' => 2,
+            _ => 1,
+          };
+          if (!g.isResolved && rank > maxSeverityRank) {
+            maxSeverityRank = rank;
+          }
+        }
+        final center = LatLng(sumLat / group.length, sumLng / group.length);
+        final clusterColor = switch (maxSeverityRank) {
+          4 => AppTheme.severityCritical,
+          3 => AppTheme.severityHigh,
+          2 => AppTheme.severityMedium,
+          1 => AppTheme.severityLow,
+          _ => AppTheme.severityLow,
+        };
+
+        return Marker(
+          point: center,
+          width: 44,
+          height: 44,
+          child: GestureDetector(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _mapController.move(center, math.min(18.0, _currentZoom + 2.2));
+            },
+            child: Container(
+              decoration: BoxDecoration(
+                color: AppTheme.obsidianBlack,
+                shape: BoxShape.circle,
+                border: Border.all(color: clusterColor, width: 3),
+                boxShadow: [
+                  BoxShadow(
+                    color: clusterColor.withValues(alpha: 0.45),
+                    blurRadius: 10,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: Center(
+                child: Text(
+                  LocaleService.instance.toBengaliDigits(group.length),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }).toList();
+    }
+
+    return items.map(_buildSingleMarker).toList();
+  }
+
+  Marker _buildSingleMarker(MapHazardItem item) {
+    final isSelected = _selectedItem?.id == item.id;
+    final color = item.isResolved
+        ? AppTheme.severityLow
+        : AppTheme.getSeverityColor(item.severity);
+
+    return Marker(
+      point: LatLng(item.latitude, item.longitude),
+      width: 44,
+      height: 44,
+      alignment: Alignment.topCenter,
+      child: GestureDetector(
+        onTap: () {
+          setState(() => _selectedItem = item);
+          _mapController.move(
+            LatLng(item.latitude, item.longitude),
+            _mapController.camera.zoom,
+          );
+          HapticFeedback.lightImpact();
+        },
+        child: _buildItemMarker(item, color, isSelected),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = ReportRepository.instance;
@@ -191,13 +344,16 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
       listenable: Listenable.merge([repo, loc]),
       builder: (context, _) {
         final allItems = repo.getMapHazardItems(_userLocation);
-        final userCaptureCount = allItems.where((i) => i.isUserCapture).length;
+        final visibleItems = _filterMapItems(allItems);
+        final userCaptureCount = visibleItems.where((i) => i.isUserCapture).length;
 
-        // Hazards within current user radius
-        final hazardsInRadius = allItems
-            .where((i) => i.distanceMeters <= repo.alertRadius)
-            .toList();
-        hazardsInRadius.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
+        // Active hazards within current user radius
+        final hasCompass = CompassService.instance.hasCompassSensor;
+        final hazardsInRadius = repo.getAlertsNearLocation(
+          _userLocation,
+          headingDegrees: hasCompass ? _currentCompassHeading : null,
+          forwardOnly: hasCompass,
+        );
         final hasHazardInRadius = hazardsInRadius.isNotEmpty;
         final closestHazard = hasHazardInRadius ? hazardsInRadius.first : null;
         final alertSeverityColor = hasHazardInRadius
@@ -222,6 +378,11 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                   interactionOptions: const InteractionOptions(
                     flags: InteractiveFlag.all,
                   ),
+                  onPositionChanged: (camera, hasGesture) {
+                    if ((camera.zoom - _currentZoom).abs() >= 0.35 && mounted) {
+                      setState(() => _currentZoom = camera.zoom);
+                    }
+                  },
                   onTap: (tapPosition, point) {
                     if (_selectedItem != null) {
                       setState(() => _selectedItem = null);
@@ -283,203 +444,320 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                         ),
                       ),
 
-                      // Detections & Hazard Pins
-                      ...allItems.map((item) {
-                        final isSelected = _selectedItem?.id == item.id;
-                        final color = AppTheme.getSeverityColor(item.severity);
-
-                        return Marker(
-                          point: LatLng(item.latitude, item.longitude),
-                          width: 44,
-                          height: 44,
-                          alignment: Alignment.topCenter,
-                          child: GestureDetector(
-                            onTap: () {
-                              setState(() => _selectedItem = item);
-                              _mapController.move(
-                                LatLng(item.latitude, item.longitude),
-                                _mapController.camera.zoom,
-                              );
-                              HapticFeedback.lightImpact();
-                            },
-                            child: _buildItemMarker(item, color, isSelected),
-                          ),
-                        );
-                      }),
+                      // Detections & Hazard Pins (clustered automatically when zoomed out)
+                      ..._buildHazardMarkers(visibleItems),
                     ],
                   ),
                 ],
               ),
 
-              // Top Navigation Bar
+              // Top Navigation Bar + Map Filter & Search Strip
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Row(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Circular Back Button
-                      GestureDetector(
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          Navigator.of(context).pop();
-                        },
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white,
-                            border: Border.all(
-                              color: AppTheme.borderLight,
-                              width: 1.2,
-                            ),
-                            boxShadow: AppTheme.cardShadow,
-                          ),
-                          child: const Center(
-                            child: Icon(
-                              Icons.arrow_back_rounded,
-                              size: 20,
-                              color: AppTheme.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-
-                      // Live Map Info & Compass Heading Card
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () {
-                            if (hasHazardInRadius && closestHazard != null) {
-                              HapticFeedback.mediumImpact();
-                              _mapController.move(
-                                LatLng(
-                                  closestHazard.latitude,
-                                  closestHazard.longitude,
+                      Row(
+                        children: [
+                          // Circular Back Button
+                          GestureDetector(
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              Navigator.of(context).pop();
+                            },
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white,
+                                border: Border.all(
+                                  color: AppTheme.borderLight,
+                                  width: 1.2,
                                 ),
-                                16.5,
-                              );
-                              setState(() => _selectedItem = closestHazard);
-                            }
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(
-                                color: hasHazardInRadius
-                                    ? alertSeverityColor.withValues(alpha: 0.55)
-                                    : AppTheme.borderLight,
-                                width: hasHazardInRadius ? 1.5 : 1.2,
+                                boxShadow: AppTheme.cardShadow,
                               ),
-                              boxShadow: AppTheme.cardShadow,
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: BoxDecoration(
-                                    color: hasHazardInRadius
-                                        ? alertSeverityColor.withValues(alpha: 0.14)
-                                        : AppTheme.accentAmber.withValues(alpha: 0.12),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Center(
-                                    child: Icon(
-                                      hasHazardInRadius
-                                          ? Icons.warning_amber_rounded
-                                          : Icons.radar_rounded,
-                                      size: 16,
-                                      color: hasHazardInRadius
-                                          ? alertSeverityColor
-                                          : AppTheme.accentAmber,
-                                    ),
-                                  ),
+                              child: const Center(
+                                child: Icon(
+                                  Icons.arrow_back_rounded,
+                                  size: 20,
+                                  color: AppTheme.textPrimary,
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        hasHazardInRadius
-                                            ? (hazardsInRadius.length == 1
-                                                ? '${loc.translateDamageType(closestHazard!.damageType)} ${loc.t('in_range')}'
-                                                : (loc.isBangla ? '${loc.toBengaliDigits(hazardsInRadius.length)}টি ঝুঁকি ${loc.t('in_range')}' : '${hazardsInRadius.length} Hazards In Range!'))
-                                            : loc.t('live_hazard_map'),
-                                        style: TextStyle(
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+
+                          // Live Map Info & Compass Heading Card
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () {
+                                if (hasHazardInRadius && closestHazard != null) {
+                                  HapticFeedback.mediumImpact();
+                                  _mapController.move(
+                                    LatLng(
+                                      closestHazard.latitude,
+                                      closestHazard.longitude,
+                                    ),
+                                    16.5,
+                                  );
+                                  setState(() {
+                                    _currentZoom = 16.5;
+                                    _selectedItem = closestHazard;
+                                  });
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: hasHazardInRadius
+                                        ? alertSeverityColor.withValues(alpha: 0.55)
+                                        : AppTheme.borderLight,
+                                    width: hasHazardInRadius ? 1.5 : 1.2,
+                                  ),
+                                  boxShadow: AppTheme.cardShadow,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 28,
+                                      height: 28,
+                                      decoration: BoxDecoration(
+                                        color: hasHazardInRadius
+                                            ? alertSeverityColor.withValues(alpha: 0.14)
+                                            : AppTheme.accentAmber.withValues(alpha: 0.12),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Center(
+                                        child: Icon(
+                                          hasHazardInRadius
+                                              ? Icons.warning_amber_rounded
+                                              : Icons.radar_rounded,
+                                          size: 16,
                                           color: hasHazardInRadius
                                               ? alertSeverityColor
-                                              : AppTheme.textPrimary,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: -0.3,
+                                              : AppTheme.accentAmber,
                                         ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      Text(
-                                        hasHazardInRadius
-                                            ? '${loc.formatDistance(closestHazard!.distanceMeters)} • ${loc.translateSeverity(closestHazard.severity)}'
-                                            : (loc.isBangla ? '${loc.toBengaliDigits(allItems.length)}টি ঝুঁকি • ${loc.toBengaliDigits(userCaptureCount)}টি ক্যাপচার' : '${allItems.length} hazards • $userCaptureCount captures'),
-                                        style: TextStyle(
-                                          color: hasHazardInRadius
-                                              ? AppTheme.textPrimary.withValues(alpha: 0.8)
-                                              : AppTheme.textSecondary,
-                                          fontSize: 10.5,
-                                          fontWeight: hasHazardInRadius
-                                              ? FontWeight.w600
-                                              : FontWeight.w500,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 3.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.chipBackground,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: AppTheme.borderLight,
-                                      width: 1.0,
                                     ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.navigation_rounded,
-                                        size: 10,
-                                        color: Colors.blueAccent,
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            hasHazardInRadius
+                                                ? (hazardsInRadius.length == 1
+                                                    ? '${loc.translateDamageType(closestHazard!.damageType)} ${loc.t('in_range')}'
+                                                    : (loc.isBangla ? '${loc.toBengaliDigits(hazardsInRadius.length)}টি ঝুঁকি ${loc.t('in_range')}' : '${hazardsInRadius.length} Hazards In Range!'))
+                                                : loc.t('live_hazard_map'),
+                                            style: TextStyle(
+                                              color: hasHazardInRadius
+                                                  ? alertSeverityColor
+                                                  : AppTheme.textPrimary,
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.3,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          Text(
+                                            hasHazardInRadius
+                                                ? '${loc.formatDistance(closestHazard!.distanceMeters)} • ${loc.translateSeverity(closestHazard.severity)}'
+                                                : (loc.isBangla ? '${loc.toBengaliDigits(visibleItems.length)}টি ঝুঁকি • ${loc.toBengaliDigits(userCaptureCount)}টি ক্যাপচার' : '${visibleItems.length} hazards • $userCaptureCount captures'),
+                                            style: TextStyle(
+                                              color: hasHazardInRadius
+                                                  ? AppTheme.textPrimary.withValues(alpha: 0.8)
+                                                  : AppTheme.textSecondary,
+                                              fontSize: 10.5,
+                                              fontWeight: hasHazardInRadius
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
                                       ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        '${_currentCompassHeading.toInt()}° ${_getHeadingCardinal(_currentCompassHeading)}',
-                                        style: const TextStyle(
-                                          color: AppTheme.textPrimary,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 3.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.chipBackground,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: AppTheme.borderLight,
+                                          width: 1.0,
                                         ),
                                       ),
-                                    ],
-                                  ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.navigation_rounded,
+                                            size: 10,
+                                            color: Colors.blueAccent,
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            '${_currentCompassHeading.toInt()}° ${_getHeadingCardinal(_currentCompassHeading)}',
+                                            style: const TextStyle(
+                                              color: AppTheme.textPrimary,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
+
+                          // Toggle Search Button
+                          GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _showSearchBar = !_showSearchBar;
+                                if (!_showSearchBar && _searchQuery.isNotEmpty) {
+                                  _searchController.clear();
+                                  _searchQuery = '';
+                                }
+                              });
+                            },
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _showSearchBar
+                                    ? AppTheme.obsidianBlack
+                                    : Colors.white,
+                                border: Border.all(
+                                  color: AppTheme.borderLight,
+                                  width: 1.2,
+                                ),
+                                boxShadow: AppTheme.cardShadow,
+                              ),
+                              child: Icon(
+                                _showSearchBar ? Icons.close_rounded : Icons.search_rounded,
+                                size: 20,
+                                color: _showSearchBar ? Colors.white : AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Collapsible Road / Upazilla Search Input
+                      if (_showSearchBar) ...[
+                        Container(
+                          height: 42,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppTheme.borderLight),
+                            boxShadow: AppTheme.cardShadow,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.search_rounded, size: 17, color: AppTheme.textMuted),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchController,
+                                  autofocus: true,
+                                  onChanged: (val) => setState(() => _searchQuery = val),
+                                  style: const TextStyle(fontSize: 12.5, color: AppTheme.textPrimary),
+                                  decoration: InputDecoration(
+                                    hintText: loc.isBangla
+                                        ? 'এলাকা, রাস্তা বা ক্ষতির ধরন খুঁজুন...'
+                                        : 'Search area, road, district, or defect...',
+                                    hintStyle: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              if (_searchQuery.isNotEmpty)
+                                GestureDetector(
+                                  onTap: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                  child: const Icon(Icons.clear_rounded, size: 16, color: AppTheme.textMuted),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+
+                      // Status Filter Strip
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final key in const [
+                              'All',
+                              'Active',
+                              'Under Repair',
+                              'Verified Fixed',
+                            ])
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: GestureDetector(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _statusFilter = key);
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: _statusFilter == key
+                                          ? AppTheme.obsidianBlack
+                                          : Colors.white.withValues(alpha: 0.94),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: _statusFilter == key
+                                            ? AppTheme.obsidianBlack
+                                            : AppTheme.borderLight,
+                                      ),
+                                      boxShadow: AppTheme.cardShadow,
+                                    ),
+                                    child: Text(
+                                      _mapFilterLabel(key, loc),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: _statusFilter == key
+                                            ? Colors.white
+                                            : AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ],
@@ -539,6 +817,22 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
         );
       },
     );
+  }
+
+  String _mapFilterLabel(String key, LocaleService loc) {
+    if (!loc.isBangla) return key;
+    switch (key) {
+      case 'All':
+        return 'সকল';
+      case 'Active':
+        return 'সক্রিয়';
+      case 'Under Repair':
+        return 'মেরামতাধীন';
+      case 'Verified Fixed':
+        return 'সমাধানকৃত';
+      default:
+        return key;
+    }
   }
 
   Widget _buildFloatingButton({
@@ -642,7 +936,9 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
   }
 
   Widget _buildItemMarker(MapHazardItem item, Color color, bool isSelected) {
-    final severityColor = AppTheme.getSeverityColor(item.severity);
+    final pinColor = item.isResolved
+        ? AppTheme.severityLow
+        : AppTheme.getSeverityColor(item.severity);
     final pinSize = isSelected ? 34.0 : 28.0;
     final discWidth = isSelected ? 18.0 : 14.0;
     final discHeight = isSelected ? 7.0 : 5.0;
@@ -662,7 +958,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
             Icon(
               Icons.location_on_rounded,
               size: pinSize,
-              color: severityColor,
+              color: pinColor,
             ),
             if (item.isUserCapture)
               Positioned(
@@ -722,12 +1018,12 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
             width: discWidth,
             height: discHeight,
             decoration: BoxDecoration(
-              color: severityColor.withValues(alpha: 0.35),
+              color: pinColor.withValues(alpha: 0.35),
               borderRadius: BorderRadius.all(
                 Radius.elliptical(discWidth, discHeight),
               ),
               border: Border.all(
-                color: severityColor.withValues(alpha: 0.85),
+                color: pinColor.withValues(alpha: 0.85),
                 width: 1.2,
               ),
               boxShadow: [

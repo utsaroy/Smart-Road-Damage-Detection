@@ -33,6 +33,7 @@ class AlertService {
     bool sound = true,
     bool vibrate = true,
     bool notification = true,
+    String? hazardId,
     String title = 'Road Hazard Alert',
     String message = 'Approaching road damage in your scan radius.',
   }) async {
@@ -41,6 +42,7 @@ class AlertService {
         'sound': sound,
         'vibrate': vibrate,
         'notification': notification,
+        'hazardId': ?hazardId,
         'title': title,
         'message': message,
       });

@@ -1,7 +1,8 @@
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
@@ -12,6 +13,28 @@ import 'depth_anything_estimator.dart';
 import 'location_service.dart';
 import 'auth_service.dart';
 import 'geo_tagger.dart';
+import 'hazard_matcher.dart';
+
+/// Quality metrics returned before running heavy neural network inference.
+class ImageQualityResult {
+  final bool isAcceptable;
+  final bool isTooDark;
+  final bool isOverexposed;
+  final bool isTooBlurry;
+  final double meanBrightness; // 0.0 .. 1.0
+  final double blurScore; // Laplacian variance
+  final String? warningMessage;
+
+  const ImageQualityResult({
+    required this.isAcceptable,
+    this.isTooDark = false,
+    this.isOverexposed = false,
+    this.isTooBlurry = false,
+    required this.meanBrightness,
+    required this.blurScore,
+    this.warningMessage,
+  });
+}
 
 class DetectionService {
   static final DetectionService instance = DetectionService._internal();
@@ -176,10 +199,15 @@ class DetectionService {
     String source = 'camera',
   }) async {
     final loc = await getCurrentLocation();
-    final region = GeoTagger.resolve(loc.lat, loc.lng);
-    final address = loc.isReal
-        ? '${region.upazilla}, ${region.district} (${loc.lat.toStringAsFixed(4)}, ${loc.lng.toStringAsFixed(4)})'
+    final region = loc.isReal
+        ? await GeoTagger.resolveWithRoadName(loc.lat, loc.lng)
+        : GeoTagger.resolve(loc.lat, loc.lng);
+    final locationHeader = region.roadName != null && region.roadName!.isNotEmpty
+        ? '${region.roadName}, ${region.upazilla}, ${region.district}'
         : '${region.upazilla}, ${region.district}';
+    final address = loc.isReal
+        ? '$locationHeader (${loc.lat.toStringAsFixed(4)}, ${loc.lng.toStringAsFixed(4)})'
+        : locationHeader;
     final reportId = 'RPT-${DateTime.now().millisecondsSinceEpoch}';
 
     // Permanently save image to persistent app storage
@@ -219,6 +247,7 @@ class DetectionService {
           ? hazards.map((h) => h.confidence).reduce(math.max)
           : 0.0;
       final severity = _calculateSeverityFromDetections(hazards);
+      final metrics = estimateDefectMetrics(hazards);
 
       // Smart dynamic title based on defect count and types
       String damageTitle;
@@ -252,8 +281,8 @@ class DetectionService {
         status: 'detected',
         confidenceScore: maxConf,
         reportedBy: 'You',
-        damageAreaSqM: null,
-        crackWidthMm: null,
+        damageAreaSqM: metrics.damageAreaSqM,
+        crackWidthMm: metrics.crackWidthMm,
         estimatedDepthCm: null,
         depthMapPath: null,
         relativeDropPercent: null,
@@ -270,7 +299,13 @@ class DetectionService {
         division: region.division,
         district: region.district,
         upazilla: region.upazilla,
+        roadName: region.roadName,
       );
+
+      final visualHash = await HazardMatcher.instance.generateHashForReport(report);
+      if (visualHash != null) {
+        report = report.copyWith(visualHash: visualHash);
+      }
     } else {
       report = DamageReport(
         id: reportId,
@@ -298,6 +333,7 @@ class DetectionService {
         division: region.division,
         district: region.district,
         upazilla: region.upazilla,
+        roadName: region.roadName,
       );
     }
 
@@ -391,6 +427,151 @@ class DetectionService {
   Future<DetectionResult> processImage(String imagePath, String source) async {
     final initial = await detectHazards(imagePath, source: source);
     return await estimateDepthForReport(initial);
+  }
+
+  /// Checks frame sharpness (Laplacian variance) and brightness on an isolate before running AI.
+  Future<ImageQualityResult> assessCaptureQuality(String imagePath) async {
+    try {
+      final file = File(imagePath);
+      if (!await file.exists()) {
+        return const ImageQualityResult(
+          isAcceptable: true,
+          meanBrightness: 0.5,
+          blurScore: 100.0,
+        );
+      }
+      final bytes = await file.readAsBytes();
+      return await compute(evaluateImageQualityFromBytes, bytes);
+    } catch (e) {
+      debugPrint('[DetectionService] Quality check skipped: $e');
+      return const ImageQualityResult(
+        isAcceptable: true,
+        meanBrightness: 0.5,
+        blurScore: 100.0,
+      );
+    }
+  }
+
+  /// Pure CPU quality scorer inspecting a 96x96 luminance grid for darkness, glare, or blur.
+  @visibleForTesting
+  static ImageQualityResult evaluateImageQualityFromBytes(Uint8List bytes) {
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) {
+      return const ImageQualityResult(
+        isAcceptable: true,
+        meanBrightness: 0.5,
+        blurScore: 100.0,
+      );
+    }
+
+    const int size = 96;
+    final small = img.copyResize(
+      decoded,
+      width: size,
+      height: size,
+      interpolation: img.Interpolation.linear,
+    );
+    final gray = img.grayscale(small);
+
+    final luma = Float64List(size * size);
+    double sumLuma = 0.0;
+    for (int y = 0; y < size; y++) {
+      for (int x = 0; x < size; x++) {
+        final v = gray.getPixel(x, y).luminanceNormalized.toDouble() * 255.0;
+        luma[y * size + x] = v;
+        sumLuma += v;
+      }
+    }
+
+    final double meanNorm = (sumLuma / (size * size)) / 255.0;
+
+    // Compute 3x3 discrete Laplacian variance across interior pixels
+    double lapSum = 0.0;
+    double lapSqSum = 0.0;
+    int lapCount = 0;
+    for (int y = 1; y < size - 1; y++) {
+      final row = y * size;
+      for (int x = 1; x < size - 1; x++) {
+        final center = luma[row + x];
+        final lap = (4.0 * center) -
+            luma[row + x - 1] -
+            luma[row + x + 1] -
+            luma[(y - 1) * size + x] -
+            luma[(y + 1) * size + x];
+        lapSum += lap;
+        lapSqSum += lap * lap;
+        lapCount++;
+      }
+    }
+
+    final double lapMean = lapCount > 0 ? lapSum / lapCount : 0.0;
+    final double blurVariance = lapCount > 0
+        ? math.max(0.0, (lapSqSum / lapCount) - (lapMean * lapMean))
+        : 100.0;
+
+    final bool tooDark = meanNorm < 0.08;
+    final bool overexposed = meanNorm > 0.94;
+    final bool tooBlurry = blurVariance < 12.0;
+
+    String? warning;
+    if (tooDark) {
+      warning = 'Photo is too dark. Enable torch flash or move to better light.';
+    } else if (overexposed) {
+      warning = 'Photo is overly bright/washed out. Tilt away from direct glare.';
+    } else if (tooBlurry) {
+      warning = 'Photo appears blurry. Hold steady and tap screen to focus before capturing.';
+    }
+
+    return ImageQualityResult(
+      isAcceptable: !tooDark && !overexposed && !tooBlurry,
+      isTooDark: tooDark,
+      isOverexposed: overexposed,
+      isTooBlurry: tooBlurry,
+      meanBrightness: double.parse(meanNorm.toStringAsFixed(3)),
+      blurScore: double.parse(blurVariance.toStringAsFixed(2)),
+      warningMessage: warning,
+    );
+  }
+
+  /// Perspective-calibrated physical defect surface area (m^2) and crack width (mm)
+  /// derived from normalized YOLO bounding-box geometry.
+  @visibleForTesting
+  static ({double? damageAreaSqM, double? crackWidthMm}) estimateDefectMetrics(
+    List<DetectedHazard> hazards,
+  ) {
+    if (hazards.isEmpty) {
+      return (damageAreaSqM: null, crackWidthMm: null);
+    }
+
+    double totalAreaSqM = 0.0;
+    double? maxCrackWidthMm;
+
+    for (final h in hazards) {
+      // Lower boxes in camera frame sit closer to the lens (~smaller real footprint per px^2)
+      final perspFactor = (1.45 - h.rect.bottom * 0.65).clamp(0.65, 1.35);
+      final boxAreaSqM = (h.areaFraction * 4.8 * perspFactor).clamp(0.03, 4.5);
+      totalAreaSqM += boxAreaSqM;
+
+      final label = h.label.toLowerCase();
+      if (label.contains('crack')) {
+        final isAlligator = label.contains('alligator');
+        final minorSpan = math.min(h.rect.width, h.rect.height);
+        final baseMm = isAlligator ? 14.0 : 5.0;
+        final estWidth =
+            (baseMm + minorSpan * 48.0 * perspFactor * (0.7 + 0.3 * h.confidence))
+                .clamp(2.5, 45.0);
+        if (maxCrackWidthMm == null || estWidth > maxCrackWidthMm) {
+          maxCrackWidthMm = estWidth;
+        }
+      }
+    }
+
+    return (
+      damageAreaSqM: double.parse(totalAreaSqM.clamp(0.03, 9.99).toStringAsFixed(2)),
+      crackWidthMm: maxCrackWidthMm != null
+          ? double.parse(maxCrackWidthMm.toStringAsFixed(1))
+          : null,
+    );
   }
 
   String _calculateSeverityFromDetections(List<DetectedHazard> hazards) {

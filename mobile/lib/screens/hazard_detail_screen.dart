@@ -9,8 +9,10 @@ import '../core/models.dart';
 import '../core/report_repository.dart';
 import '../core/locale_service.dart';
 import '../core/auth_service.dart';
+import '../core/sync_service.dart';
 import '../widgets/crack_visual_widget.dart';
 import '../widgets/midas_depth_analysis_view.dart';
+import '../widgets/report_image.dart';
 import 'full_screen_map.dart';
 
 /// Dedicated full-page screen displaying in-depth hazard inspection details,
@@ -32,8 +34,26 @@ class HazardDetailScreen extends StatefulWidget {
 
 class _HazardDetailScreenState extends State<HazardDetailScreen> {
   bool _showBoundingBox = true;
+  int _selectedPhotoIndex = 0;
+  String? _proofFetchStatusKey;
+  Future<RepairProofRecord?>? _repairProofFuture;
 
   String get _hazardId => widget.report?.id ?? widget.hazardItem!.id;
+
+  bool _shouldLoadRepairProof(DamageReport report) {
+    final s = report.status.trim().toLowerCase();
+    return report.isResolved ||
+        s == 'repair_submitted' ||
+        s == 'rework_required';
+  }
+
+  void _ensureRepairProofFuture(DamageReport report) {
+    if (!_shouldLoadRepairProof(report)) return;
+    final key = '${report.id}|${report.status}';
+    if (_proofFetchStatusKey == key && _repairProofFuture != null) return;
+    _proofFetchStatusKey = key;
+    _repairProofFuture = SyncService.instance.fetchRepairProofForReport(report.id);
+  }
 
   DamageReport _resolveCurrentReport() {
     final repo = ReportRepository.instance;
@@ -58,6 +78,8 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
       verificationCount: item.verificationCount,
       resolveVotesCount: item.resolveVotesCount,
       parentReportId: item.parentReportId,
+      visualHash: item.visualHash,
+      galleryPhotos: item.galleryPhotos,
     );
   }
 
@@ -88,6 +110,7 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
       animation: ReportRepository.instance,
       builder: (context, _) {
         final report = _resolveCurrentReport();
+        _ensureRepairProofFuture(report);
         final severityColor = AppTheme.getSeverityColor(report.severity);
         final damageColor = AppTheme.getDamageTypeColor(report.damageType);
 
@@ -152,6 +175,23 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
                   const SizedBox(height: 14),
                   _buildMidasDepthCard(report, loc),
                 ],
+                if (report.engineerNotes != null &&
+                    report.engineerNotes!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _buildEngineerNotesCard(report, loc),
+                ],
+                if (_repairProofFuture != null)
+                  FutureBuilder<RepairProofRecord?>(
+                    future: _repairProofFuture,
+                    builder: (context, snapshot) {
+                      final proof = snapshot.data;
+                      if (proof == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: _buildRepairProofCard(context, proof, loc),
+                      );
+                    },
+                  ),
                 const SizedBox(height: 14),
 
                 // 5. Geospatial & Location Context
@@ -174,124 +214,44 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
     );
   }
 
-  Widget _buildStatusBanner(BuildContext context, DamageReport report, LocaleService loc) {
-    if (report.status == 'resolved') {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: AppTheme.severityLow.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppTheme.severityLow.withValues(alpha: 0.4)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.verified_rounded, color: AppTheme.severityLow, size: 22),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    loc.t('officially_resolved'),
-                    style: const TextStyle(
-                      color: AppTheme.severityLow,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    loc.isBangla
-                        ? 'সড়ক কর্তৃপক্ষ দ্বারা সংস্কার কাজ সফলভাবে সম্পন্ন হয়েছে।'
-                        : 'Repairs officially inspected & completed by road authorities.',
-                    style: TextStyle(
-                      color: AppTheme.severityLow.withValues(alpha: 0.85),
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (report.isPendingResolution) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: Colors.amber.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.amber.shade600, width: 1.2),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.build_circle_rounded, color: Colors.deepOrange, size: 24),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    loc.t('pending_resolution_badge'),
-                    style: const TextStyle(
-                      color: Colors.deepOrange,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    loc.isBangla
-                        ? '${loc.toBengaliDigits(report.resolveVotesCount)} জন নাগরিক মেরামত হয়েছে রিপোর্ট করেছেন। কর্তৃপক্ষের চূড়ান্ত অনুমোদনের অপেক্ষায়।'
-                        : '${report.resolveVotesCount} citizens reported repaired. Queued for official review.',
-                    style: const TextStyle(
-                      color: Color(0xFF8A4B08),
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // Default Active Hazard
+  Widget _buildStatusBannerCard({
+    required Color color,
+    required Color backgroundColor,
+    required Color borderColor,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    Color? subtitleColor,
+  }) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
-        color: AppTheme.chipBackground,
+        color: backgroundColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.borderMedium),
+        border: Border.all(color: borderColor, width: 1.1),
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: AppTheme.accentOrange, size: 20),
+          Icon(icon, color: color, size: 22),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  loc.t('active_hazard'),
-                  style: const TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 12.5,
+                  title,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
+                const SizedBox(height: 2),
                 Text(
-                  loc.isBangla
-                        ? 'সতর্কতার সাথে গাড়ি চালান ও নিরাপদ গতি বজায় রাখুন।'
-                        : 'Drive cautiously and maintain safe stopping distance.',
-                  style: const TextStyle(
-                    color: AppTheme.textMuted,
+                  subtitle,
+                  style: TextStyle(
+                    color: subtitleColor ?? color.withValues(alpha: 0.85),
                     fontSize: 11,
                   ),
                 ),
@@ -303,10 +263,355 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
     );
   }
 
+  Widget _buildStatusBanner(BuildContext context, DamageReport report, LocaleService loc) {
+    final s = report.status.trim().toLowerCase();
+
+    if (report.isResolved) {
+      return _buildStatusBannerCard(
+        color: AppTheme.severityLow,
+        backgroundColor: AppTheme.severityLow.withValues(alpha: 0.12),
+        borderColor: AppTheme.severityLow.withValues(alpha: 0.4),
+        icon: Icons.verified_rounded,
+        title: s == 'verified_repaired'
+            ? (loc.isBangla ? 'প্রকৌশলী কর্তৃক মেরামত যাচাইকৃত' : 'Certified Repaired by Engineer')
+            : loc.t('officially_resolved'),
+        subtitle: loc.isBangla
+            ? 'সড়ক কর্তৃপক্ষ দ্বারা সংস্কার কাজ সফলভাবে সম্পন্ন ও যাচাই করা হয়েছে।'
+            : 'Repairs officially inspected & certified complete by road authorities.',
+      );
+    }
+
+    if (report.isRejected || report.isFalseDetection) {
+      return _buildStatusBannerCard(
+        color: Colors.grey.shade700,
+        backgroundColor: Colors.grey.withValues(alpha: 0.12),
+        borderColor: Colors.grey.shade400,
+        icon: Icons.block_rounded,
+        title: loc.isBangla ? 'বাতিল / ভুল সনাক্তকরণ' : 'Marked as False Detection',
+        subtitle: loc.isBangla
+            ? 'পর্যালোচনার পর এই রিপোর্টটি বাতিল বা অ-ঝুঁকি হিসেবে চিহ্নিত করা হয়েছে।'
+            : 'Authority inspection closed this report as a non-hazard or false positive.',
+      );
+    }
+
+    if (s == 'rework_required') {
+      return _buildStatusBannerCard(
+        color: Colors.redAccent.shade700,
+        backgroundColor: Colors.red.withValues(alpha: 0.10),
+        borderColor: Colors.redAccent.withValues(alpha: 0.45),
+        icon: Icons.replay_circle_filled_rounded,
+        title: loc.isBangla ? 'পুনঃমেরামত প্রয়োজন' : 'Rework Requested by Engineer',
+        subtitle: loc.isBangla
+            ? 'পূর্বের মেরামত মানসম্মত না হওয়ায় কর্তৃপক্ষ পুনরায় কাজ করার নির্দেশ দিয়েছে।'
+            : 'Authority requested follow-up repair from field crew after inspection.',
+      );
+    }
+
+    if (s == 'under_repair') {
+      return _buildStatusBannerCard(
+        color: Colors.deepPurple,
+        backgroundColor: Colors.deepPurple.withValues(alpha: 0.10),
+        borderColor: Colors.deepPurple.withValues(alpha: 0.35),
+        icon: Icons.engineering_rounded,
+        title: loc.isBangla ? 'মাঠ পর্যায়ে মেরামত চলছে' : 'Field Crew Actively Repairing',
+        subtitle: loc.isBangla
+            ? 'সড়ক সংস্কার কর্মীদল ঘটনাস্থলে উপস্থিত হয়ে কাজ শুরু করেছে।'
+            : 'Maintenance crew is on site carrying out road repairs.',
+      );
+    }
+
+    if (s == 'assigned') {
+      return _buildStatusBannerCard(
+        color: Colors.indigo,
+        backgroundColor: Colors.indigo.withValues(alpha: 0.10),
+        borderColor: Colors.indigo.withValues(alpha: 0.35),
+        icon: Icons.assignment_ind_rounded,
+        title: loc.isBangla ? 'মেরামত কর্মী নিযুক্ত করা হয়েছে' : 'Repair Crew Dispatched',
+        subtitle: loc.isBangla
+            ? 'কর্তৃপক্ষ এই ঝুঁকি মেরামতের জন্য মাঠ পর্যায়ের দল নির্ধারণ করেছে।'
+            : 'A municipal repair team has been scheduled for this hazard.',
+      );
+    }
+
+    if (s == 'repair_submitted' || report.isPendingResolution) {
+      return _buildStatusBannerCard(
+        color: Colors.deepOrange,
+        backgroundColor: Colors.amber.withValues(alpha: 0.14),
+        borderColor: Colors.amber.shade600,
+        icon: Icons.build_circle_rounded,
+        title: s == 'repair_submitted'
+            ? (loc.isBangla ? 'মেরামতের প্রমাণ জমা দেওয়া হয়েছে' : 'Repair Proof Submitted')
+            : loc.t('pending_resolution_badge'),
+        subtitle: s == 'repair_submitted'
+            ? (loc.isBangla
+                ? 'কাজের পরের ছবি জমা হয়েছে; প্রকৌশলীর চূড়ান্ত যাচাইয়ের অপেক্ষায়।'
+                : 'Crew submitted after-repair photos. Awaiting engineer sign-off.')
+            : (loc.isBangla
+                ? '${loc.toBengaliDigits(report.resolveVotesCount)} জন নাগরিক মেরামত হয়েছে রিপোর্ট করেছেন। কর্তৃপক্ষের চূড়ান্ত অনুমোদনের অপেক্ষায়।'
+                : '${report.resolveVotesCount} citizens reported repaired. Queued for official review.'),
+        subtitleColor: const Color(0xFF8A4B08),
+      );
+    }
+
+    // Default Active Hazard ('pending' / 'detected')
+    return _buildStatusBannerCard(
+      color: AppTheme.textPrimary,
+      backgroundColor: AppTheme.chipBackground,
+      borderColor: AppTheme.borderMedium,
+      icon: Icons.warning_amber_rounded,
+      title: loc.t('active_hazard'),
+      subtitle: loc.isBangla
+          ? 'সতর্কতার সাথে গাড়ি চালান ও নিরাপদ গতি বজায় রাখুন।'
+          : 'Drive cautiously and maintain safe stopping distance.',
+      subtitleColor: AppTheme.textMuted,
+    );
+  }
+
+  Widget _buildEngineerNotesCard(DamageReport report, LocaleService loc) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.indigo.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.indigo.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.engineering_outlined, size: 18, color: Colors.indigo),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  loc.isBangla ? 'প্রকৌশলীর মন্তব্য' : 'Authority Engineer Notes',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.indigo,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  report.engineerNotes!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textPrimary,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRepairProofCard(
+    BuildContext context,
+    RepairProofRecord proof,
+    LocaleService loc,
+  ) {
+    final hasCost = proof.repairCostBdt > 0;
+    final costStr = proof.repairCostBdt.toStringAsFixed(0);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.severityLow.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.compare_rounded, size: 18, color: AppTheme.severityLow),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  loc.isBangla
+                      ? 'মেরামতের আগে ও পরের প্রমাণ'
+                      : 'Municipal Repair Proof (Before & After)',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _buildProofPhotoTile(
+                  context,
+                  imageUrl: proof.beforeImageUrl,
+                  badgeText: loc.isBangla ? 'মেরামতের আগে' : 'Before',
+                  badgeColor: AppTheme.accentOrange,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildProofPhotoTile(
+                  context,
+                  imageUrl: proof.afterImageUrl,
+                  badgeText: loc.isBangla ? 'মেরামতের পর' : 'After',
+                  badgeColor: AppTheme.severityLow,
+                ),
+              ),
+            ],
+          ),
+          if (proof.materialsUsed.isNotEmpty || hasCost) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (hasCost)
+                  _buildPill(
+                    icon: Icons.payments_outlined,
+                    label: loc.isBangla
+                        ? 'খরচ: ৳${loc.toBengaliDigits(costStr)}'
+                        : 'Cost: ৳$costStr BDT',
+                    color: AppTheme.obsidianBlack,
+                  ),
+                ...proof.materialsUsed.map(
+                  (m) => _buildPill(
+                    icon: Icons.construction_rounded,
+                    label: m,
+                    color: AppTheme.severityLow,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (proof.crewNotes != null && proof.crewNotes!.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              '${loc.isBangla ? 'কর্মীদলের নোট:' : 'Crew Notes:'} ${proof.crewNotes}',
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: AppTheme.textSecondary,
+                height: 1.35,
+              ),
+            ),
+          ],
+          if (proof.engineerRemarks != null &&
+              proof.engineerRemarks!.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              '${loc.isBangla ? 'প্রকৌশলীর সিদ্ধান্ত:' : 'Engineer Remarks:'} ${proof.engineerRemarks}',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.indigo,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProofPhotoTile(
+    BuildContext context, {
+    required String imageUrl,
+    required String badgeText,
+    required Color badgeColor,
+  }) {
+    return GestureDetector(
+      onTap: () {
+        if (imageUrl.isEmpty) return;
+        showDialog(
+          context: context,
+          builder: (ctx) => Dialog(
+            backgroundColor: Colors.black,
+            insetPadding: const EdgeInsets.all(14),
+            child: Stack(
+              children: [
+                InteractiveViewer(
+                  minScale: 0.8,
+                  maxScale: 4.0,
+                  child: ReportImage(
+                    imagePath: imageUrl,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Stack(
+          children: [
+            ReportImage(
+              imagePath: imageUrl,
+              height: 110,
+              width: double.infinity,
+              fit: BoxFit.cover,
+            ),
+            Positioned(
+              top: 6,
+              left: 6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  badgeText,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool _isResolvableMediaPath(String? path) {
+    if (path == null || path.isEmpty) return false;
+    return path.startsWith('http://') ||
+        path.startsWith('https://') ||
+        File(path).existsSync();
+  }
+
   Widget _buildVisualViewer(DamageReport report, LocaleService loc, Color severityColor) {
-    final hasImage = report.imagePath != null &&
-        report.imagePath!.isNotEmpty &&
-        (report.imagePath!.startsWith('http') || File(report.imagePath!).existsSync());
+    final photos = report.allPhotos.where(_isResolvableMediaPath).toList();
+    final safeIndex = photos.isEmpty
+        ? 0
+        : _selectedPhotoIndex.clamp(0, photos.length - 1);
+    final hasImage = photos.isNotEmpty;
+    final activePath = hasImage ? photos[safeIndex] : report.imagePath;
+    final isPrimaryPhoto = safeIndex == 0;
+    final displayReport = isPrimaryPhoto
+        ? report
+        : report.copyWith(imagePath: activePath);
 
     return Container(
       decoration: BoxDecoration(
@@ -327,11 +632,49 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
           Stack(
             children: [
               CrackVisualWidget(
-                report: report,
+                report: displayReport,
                 height: 250,
-                showBoundingBox: _showBoundingBox,
+                showBoundingBox: isPrimaryPhoto && _showBoundingBox,
                 initialFit: BoxFit.contain,
+                galleryPhotos: photos,
+                initialGalleryIndex: safeIndex,
               ),
+              if (photos.length > 1)
+                Positioned(
+                  bottom: 10,
+                  left: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: AppTheme.accentOrange.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.photo_library_outlined,
+                          color: AppTheme.accentAmber,
+                          size: 13,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          loc.isBangla
+                              ? '${loc.toBengaliDigits(safeIndex + 1)} / ${loc.toBengaliDigits(photos.length)}টি ছবি'
+                              : 'Photo ${safeIndex + 1} of ${photos.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               Positioned(
                 top: 10,
                 right: 10,
@@ -356,6 +699,99 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
               ),
             ],
           ),
+          if (photos.length > 1)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              decoration: const BoxDecoration(
+                color: Color(0xFFF9FAFB),
+                border: Border(top: BorderSide(color: AppTheme.borderLight)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.history_rounded, size: 14, color: AppTheme.textSecondary),
+                      const SizedBox(width: 5),
+                      Text(
+                        loc.isBangla
+                            ? 'ঐতিহাসিক যাচাইকরণ গ্যালারি (${loc.toBengaliDigits(photos.length)})'
+                            : 'Historical Verification Gallery (${photos.length})',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 58,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: photos.length,
+                      separatorBuilder: (context, index) => const SizedBox(width: 8),
+                      itemBuilder: (ctx, idx) {
+                        final isSelected = idx == safeIndex;
+                        return GestureDetector(
+                          onTap: () => setState(() => _selectedPhotoIndex = idx),
+                          child: Container(
+                            width: 58,
+                            height: 58,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isSelected
+                                    ? AppTheme.accentOrange
+                                    : AppTheme.borderMedium,
+                                width: isSelected ? 2.2 : 1.0,
+                              ),
+                            ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: ReportImage(
+                                    imagePath: photos[idx],
+                                    width: 58,
+                                    height: 58,
+                                  ),
+                                ),
+                                if (idx == 0)
+                                  Positioned(
+                                    bottom: 2,
+                                    left: 2,
+                                    right: 2,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.72),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        loc.isBangla ? 'মূল' : 'Original',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 8,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (hasImage)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -363,30 +799,65 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
                 color: Color(0xFFFAFAFB),
                 border: Border(top: BorderSide(color: AppTheme.borderLight)),
               ),
-              child: Row(
-                children: [
-                  Icon(
-                    _showBoundingBox ? Icons.check_box_outlined : Icons.check_box_outline_blank,
-                    size: 17,
-                    color: AppTheme.obsidianBlack,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    loc.isBangla ? 'এআই বাউন্ডিং বক্স দেখান' : 'Show AI Bounding Box',
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
-                  ),
-                  const Spacer(),
-                  Transform.scale(
-                    scale: 0.75,
-                    child: Switch(
-                      value: _showBoundingBox,
-                      activeThumbColor: AppTheme.obsidianBlack,
-                      activeTrackColor: AppTheme.obsidianBlack.withValues(alpha: 0.35),
-                      onChanged: (val) => setState(() => _showBoundingBox = val),
+              child: isPrimaryPhoto
+                  ? Row(
+                      children: [
+                        Icon(
+                          _showBoundingBox ? Icons.check_box_outlined : Icons.check_box_outline_blank,
+                          size: 17,
+                          color: AppTheme.obsidianBlack,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          loc.isBangla ? 'এআই বাউন্ডিং বক্স দেখান' : 'Show AI Bounding Box',
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                        ),
+                        const Spacer(),
+                        Transform.scale(
+                          scale: 0.75,
+                          child: Switch(
+                            value: _showBoundingBox,
+                            activeThumbColor: AppTheme.obsidianBlack,
+                            activeTrackColor: AppTheme.obsidianBlack.withValues(alpha: 0.35),
+                            onChanged: (val) => setState(() => _showBoundingBox = val),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        const Icon(Icons.verified_user_outlined, size: 16, color: AppTheme.accentOrange),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            loc.isBangla
+                                ? 'কমিউনিটি যাচাইকৃত ফলো-আপ ছবি #${loc.toBengaliDigits(safeIndex)}'
+                                : 'Community verification photo #$safeIndex',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() => _selectedPhotoIndex = 0),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            loc.isBangla ? 'মূল ছবি' : 'Back to AI View',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.obsidianBlack,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
             ),
         ],
       ),
@@ -750,6 +1221,9 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
                             sourceReport: report,
                             verificationCount: report.verificationCount,
                             resolveVotesCount: report.resolveVotesCount,
+                            parentReportId: report.parentReportId,
+                            visualHash: report.visualHash,
+                            galleryPhotos: report.galleryPhotos,
                           ),
                     ),
                   ),

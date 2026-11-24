@@ -417,9 +417,33 @@ class _CapturesScreenState extends State<CapturesScreen> {
 
   List<DamageReport> _getFilteredReports(List<DamageReport> all) {
     return all.where((r) {
-      final matchesFilter =
-          _selectedFilter == 'All' ||
-          r.status.toLowerCase() == _selectedFilter.toLowerCase();
+      final s = r.status.trim().toLowerCase();
+      final bool matchesFilter;
+      switch (_selectedFilter.toLowerCase()) {
+        case 'all':
+          matchesFilter = true;
+          break;
+        case 'detected':
+          matchesFilter = s == 'detected' || s == 'pending';
+          break;
+        case 'processing':
+          matchesFilter = s == 'processing' ||
+              s == 'assigned' ||
+              s == 'under_repair' ||
+              s == 'rework_required';
+          break;
+        case 'pending':
+          matchesFilter = s == 'pending' ||
+              s == 'pending_resolution' ||
+              s == 'repair_submitted' ||
+              r.isPendingResolution;
+          break;
+        case 'resolved':
+          matchesFilter = r.isResolved;
+          break;
+        default:
+          matchesFilter = s == _selectedFilter.toLowerCase();
+      }
 
       final matchesQuery =
           _searchQuery.isEmpty ||

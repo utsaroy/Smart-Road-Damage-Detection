@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../core/report_repository.dart';
 import '../core/detection_service.dart';
 import '../core/sync_service.dart';
 import '../core/locale_service.dart';
+import '../core/hazard_matcher.dart';
 import '../widgets/report_image.dart';
 import '../widgets/midas_depth_analysis_view.dart';
 
@@ -35,6 +37,12 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   String _statusMessage = 'Processing Frame...';
   String _subStatusMessage = 'Inspecting road surface for damage...';
   String? _capturedImagePath;
+  Offset? _focusPointScreen;
+  Timer? _focusHideTimer;
+  bool _isExiting = false;
+  bool _isStoppingController = false;
+  Future<void>? _inFlightInitFuture;
+  Future<XFile>? _inFlightCaptureFuture;
 
   bool get _hasFlash {
     if (_cameras.isEmpty || _selectedCameraIndex >= _cameras.length) return false;
@@ -52,13 +60,12 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   Future<void> _initCameras() async {
     try {
       _cameras = await availableCameras();
+      if (!mounted || _isExiting) return;
       if (_cameras.isEmpty) {
-        if (mounted) {
-          setState(() {
-            _isInitializing = false;
-            _initError = 'No camera found on this device.';
-          });
-        }
+        setState(() {
+          _isInitializing = false;
+          _initError = 'No camera found on this device.';
+        });
         return;
       }
 
@@ -79,25 +86,75 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     }
   }
 
-  Future<void> _setupController(CameraDescription camera) async {
-    final prevController = _controller;
-
-    // Safely turn off torch on previous controller before disposing
-    if (_isTorchOn && prevController != null && prevController.value.isInitialized) {
+  Future<void> _disposeControllerSafely(CameraController? ctrl) async {
+    if (ctrl == null) return;
+    if (_inFlightInitFuture != null) {
       try {
-        await prevController.setFlashMode(FlashMode.off);
+        await _inFlightInitFuture!.timeout(const Duration(seconds: 4));
       } catch (_) {}
     }
+    if (_inFlightCaptureFuture != null) {
+      try {
+        await _inFlightCaptureFuture!.timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
+    if (_isTorchOn && ctrl.value.isInitialized) {
+      try {
+        await ctrl.setFlashMode(FlashMode.off);
+      } catch (_) {}
+    }
+    try {
+      await ctrl.dispose();
+    } catch (_) {}
+  }
+
+  Future<void> _popSafely([DetectionResult? result]) async {
+    if (_isStoppingController) return;
+    _isExiting = true;
+    _isStoppingController = true;
+    _focusHideTimer?.cancel();
+
+    final ctrl = _controller;
     if (mounted) {
-      setState(() => _isTorchOn = false);
+      setState(() {
+        _controller = null;
+        _isTorchOn = false;
+        if (_inFlightCaptureFuture != null || _isCapturing) {
+          _isCapturing = true;
+          _statusMessage = 'Closing Camera...';
+          _subStatusMessage = 'Finishing capture safely...';
+        }
+      });
+    } else {
+      _controller = null;
+      _isTorchOn = false;
     }
 
-    _controller = null;
-    try {
-      await prevController?.dispose();
-    } catch (_) {}
+    await _disposeControllerSafely(ctrl);
 
-    if (!mounted) return;
+    if (mounted) {
+      Navigator.of(context).pop(result);
+    }
+  }
+
+  Future<void> _setupController(CameraDescription camera) async {
+    if (!mounted || _isExiting) return;
+    final prevController = _controller;
+
+    if (mounted) {
+      setState(() {
+        _controller = null;
+        _isTorchOn = false;
+        _isInitializing = true;
+        _initError = null;
+      });
+    } else {
+      _controller = null;
+      _isTorchOn = false;
+    }
+
+    await _disposeControllerSafely(prevController);
+    if (!mounted || _isExiting) return;
 
     final controller = CameraController(
       camera,
@@ -112,40 +169,58 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       _initError = null;
     });
 
+    final initFuture = controller.initialize();
+    _inFlightInitFuture = initFuture;
     try {
-      await controller.initialize();
-      try {
-        await controller.setFlashMode(FlashMode.off);
-      } catch (_) {}
-
-      if (mounted) {
-        setState(() {
-          _isInitializing = false;
-        });
-      }
+      await initFuture;
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isInitializing = false;
-          _initError = 'Camera initialization failed: $e';
-        });
+      if (identical(_inFlightInitFuture, initFuture)) {
+        _inFlightInitFuture = null;
       }
+      if (!mounted || _isExiting) {
+        await _disposeControllerSafely(controller);
+        return;
+      }
+      setState(() {
+        _isInitializing = false;
+        _initError = 'Camera initialization failed: $e';
+      });
+      return;
+    }
+
+    if (identical(_inFlightInitFuture, initFuture)) {
+      _inFlightInitFuture = null;
+    }
+
+    if (!mounted || _isExiting) {
+      await _disposeControllerSafely(controller);
+      return;
+    }
+
+    try {
+      await controller.setFlashMode(FlashMode.off);
+    } catch (_) {}
+
+    if (mounted && !_isExiting) {
+      setState(() {
+        _isInitializing = false;
+      });
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      if (_isTorchOn && _controller != null && _controller!.value.isInitialized) {
-        try {
-          _controller!.setFlashMode(FlashMode.off);
-        } catch (_) {}
-      }
-      _isTorchOn = false;
-      _controller?.dispose();
+      final ctrl = _controller;
       _controller = null;
+      _isTorchOn = false;
+      unawaited(_disposeControllerSafely(ctrl));
     } else if (state == AppLifecycleState.resumed) {
-      if (_cameras.isNotEmpty && _controller == null && !_isSwitchingCamera) {
+      if (!_isExiting &&
+          _capturedImagePath == null &&
+          _cameras.isNotEmpty &&
+          _controller == null &&
+          !_isSwitchingCamera) {
         _setupController(_cameras[_selectedCameraIndex]);
       }
     }
@@ -153,17 +228,18 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
 
   @override
   void dispose() {
+    _isExiting = true;
+    _focusHideTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    if (_isTorchOn && _controller != null && _controller!.value.isInitialized) {
-      try {
-        _controller!.setFlashMode(FlashMode.off);
-      } catch (_) {}
-    }
-    _controller?.dispose();
+    final ctrl = _controller;
+    _controller = null;
+    _isTorchOn = false;
+    unawaited(_disposeControllerSafely(ctrl));
     super.dispose();
   }
 
   Future<void> _toggleTorch() async {
+    if (_isCapturing || _isExiting) return;
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
 
@@ -233,8 +309,186 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     }
   }
 
+  Future<bool> _confirmQualityOrRetake(ImageQualityResult quality) async {
+    if (quality.isAcceptable || !mounted) return true;
+    final loc = LocaleService.instance;
+    final String localizedReason;
+    if (quality.isTooDark) {
+      localizedReason = loc.isBangla
+          ? 'ছবিটি অনেক অন্ধকার। ভালো আলোয় বা ফ্ল্যাশ চালু করে আবার তুলুন।'
+          : quality.warningMessage!;
+    } else if (quality.isOverexposed) {
+      localizedReason = loc.isBangla
+          ? 'অতিরিক্ত আলোর কারণে ছবি অস্পষ্ট হয়েছে।'
+          : quality.warningMessage!;
+    } else {
+      localizedReason = loc.isBangla
+          ? 'ছবিটি ঝাপসা দেখাচ্ছে। পরিষ্কার সনাক্তকরণের জন্য ক্যামেরা স্থির রেখে ফোকাস করুন।'
+          : quality.warningMessage!;
+    }
+
+    final choice = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.cardDark,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.blur_on_rounded, color: AppTheme.accentAmber),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                loc.isBangla ? 'ছবির মান কম' : 'Low Capture Quality',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          localizedReason,
+          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              loc.isBangla ? 'তবুও বিশ্লেষণ করুন' : 'Analyze Anyway',
+              style: const TextStyle(color: AppTheme.textMuted),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.accentOrange,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(loc.isBangla ? 'আবার তুলুন' : 'Retake'),
+          ),
+        ],
+      ),
+    );
+    return choice ?? false;
+  }
+
+  Future<void> _onViewfinderTap(
+    TapDownDetails details,
+    BoxConstraints constraints,
+  ) async {
+    final controller = _controller;
+    if (_isCapturing ||
+        _capturedImagePath != null ||
+        controller == null ||
+        !controller.value.isInitialized) {
+      return;
+    }
+
+    final local = details.localPosition;
+    final normX = (local.dx / math.max(1.0, constraints.maxWidth)).clamp(0.0, 1.0);
+    final normY = (local.dy / math.max(1.0, constraints.maxHeight)).clamp(0.0, 1.0);
+
+    setState(() => _focusPointScreen = local);
+    HapticFeedback.selectionClick();
+    _focusHideTimer?.cancel();
+    _focusHideTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _focusPointScreen = null);
+    });
+
+    try {
+      await controller.setFocusPoint(Offset(normX, normY));
+      await controller.setExposurePoint(Offset(normX, normY));
+    } catch (_) {
+      // Some camera HALs do not support manual focus/exposure points
+    }
+  }
+
+  Future<void> _runDetectionPipeline(
+    String imagePath, {
+    required String source,
+  }) async {
+    if (!mounted || _isExiting) return;
+    setState(() {
+      _capturedImagePath = imagePath;
+      _statusMessage = 'Checking Image Clarity...';
+      _subStatusMessage = 'Validating exposure and sharpness...';
+    });
+
+    final quality =
+        await DetectionService.instance.assessCaptureQuality(imagePath);
+    if (!mounted || _isExiting) return;
+    if (!quality.isAcceptable) {
+      final proceed = await _confirmQualityOrRetake(quality);
+      if (!mounted || _isExiting) return;
+      if (!proceed) {
+        setState(() {
+          _isCapturing = false;
+          _capturedImagePath = null;
+          _statusMessage = 'Point camera at road';
+          _subStatusMessage = 'Inspecting road surface for damage...';
+        });
+        try {
+          await _controller?.resumePreview();
+        } catch (_) {}
+        return;
+      }
+    }
+
+    // Stage 1: Fast hazard detection (~100-150ms)
+    setState(() {
+      _capturedImagePath = imagePath;
+      _statusMessage = 'Detecting Road Hazards...';
+      _subStatusMessage = 'Running YOLOv8 neural network...';
+    });
+
+    final initialResult = await DetectionService.instance.detectHazards(
+      imagePath,
+      source: source,
+    );
+    if (!mounted || _isExiting) return;
+
+    final report = initialResult.report;
+    final potholeHazards = report.detections.where((d) {
+      final l = d.label.toLowerCase();
+      return l.contains('pothole') || l == 'd40';
+    }).toList();
+
+    DetectionResult finalResult = initialResult;
+
+    if (potholeHazards.isNotEmpty) {
+      setState(() {
+        _statusMessage = '${report.damageType} Detected!';
+        _subStatusMessage = 'Estimating cavity depth with Depth Anything V2...';
+      });
+      HapticFeedback.lightImpact();
+
+      await Future.delayed(const Duration(milliseconds: 350));
+      if (!mounted || _isExiting) return;
+
+      // Stage 2: Depth estimation on background isolate thread with camera paused
+      finalResult =
+          await DetectionService.instance.estimateDepthForReport(initialResult);
+    } else if (report.detections.isNotEmpty) {
+      setState(() {
+        _statusMessage = '${report.damageType} Detected!';
+        _subStatusMessage = 'Finalizing hazard report...';
+      });
+      HapticFeedback.lightImpact();
+      await Future.delayed(const Duration(milliseconds: 350));
+    }
+
+    if (!mounted || _isExiting) return;
+    await _handlePostDetection(finalResult);
+  }
+
   Future<void> _takePicture() async {
-    if (_isCapturing) return;
+    if (_isCapturing || _isExiting) return;
 
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
@@ -247,6 +501,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           await controller.resumePreview();
         } catch (_) {}
       }
+      if (!mounted || _isExiting) return;
 
       setState(() {
         _isCapturing = true;
@@ -255,65 +510,28 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       });
       HapticFeedback.mediumImpact();
 
-      final XFile photo = await controller.takePicture();
+      final captureFuture = controller.takePicture();
+      _inFlightCaptureFuture = captureFuture;
+      final XFile photo;
+      try {
+        photo = await captureFuture;
+      } finally {
+        if (identical(_inFlightCaptureFuture, captureFuture)) {
+          _inFlightCaptureFuture = null;
+        }
+      }
+      if (!mounted || _isExiting) return;
 
-      // Immediately pause camera preview during heavy AI inference and depth estimation.
-      // This frees camera frame buffers, GPU hardware, and thermal/CPU bandwidth.
+      // Pause camera preview during AI inference & depth estimation to free GPU/thermal bandwidth.
       try {
         await controller.pausePreview();
       } catch (_) {}
-      if (!mounted) return;
+      if (!mounted || _isExiting) return;
 
-      // Stage 1: Fast hazard detection (~100-150ms)
-      setState(() {
-        _capturedImagePath = photo.path;
-        _statusMessage = 'Detecting Road Hazards...';
-        _subStatusMessage = 'Running YOLOv8 neural network...';
-      });
-
-      final initialResult = await DetectionService.instance.detectHazards(
-        photo.path,
-        source: 'camera',
-      );
-      if (!mounted) return;
-
-      final report = initialResult.report;
-      final potholeHazards = report.detections.where((d) {
-        final l = d.label.toLowerCase();
-        return l.contains('pothole') || l == 'd40';
-      }).toList();
-
-      DetectionResult finalResult = initialResult;
-
-      if (potholeHazards.isNotEmpty) {
-        // Pothole(s) detected: show detection confirmation and progress to depth estimation
-        setState(() {
-          _statusMessage = '${report.damageType} Detected!';
-          _subStatusMessage = 'Estimating cavity depth with Depth Anything V2...';
-        });
-        HapticFeedback.lightImpact();
-
-        // Brief delay so the UI visibly reflects the detected hazard before depth analysis starts
-        await Future.delayed(const Duration(milliseconds: 350));
-        if (!mounted) return;
-
-        // Stage 2: Depth estimation on background isolate thread with camera strictly paused
-        finalResult = await DetectionService.instance.estimateDepthForReport(initialResult);
-      } else if (report.detections.isNotEmpty) {
-        // Cracks / defects detected without cavity potholes
-        setState(() {
-          _statusMessage = '${report.damageType} Detected!';
-          _subStatusMessage = 'Finalizing hazard report...';
-        });
-        HapticFeedback.lightImpact();
-        await Future.delayed(const Duration(milliseconds: 350));
-      }
-
-      if (!mounted) return;
-      await _handlePostDetection(finalResult);
+      await _runDetectionPipeline(photo.path, source: 'camera');
     } catch (e) {
       debugPrint('Error capturing/analyzing photo: $e');
-      if (mounted) {
+      if (mounted && !_isExiting) {
         setState(() {
           _isCapturing = false;
           _capturedImagePath = null;
@@ -321,9 +539,9 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           _subStatusMessage = 'Inspecting road surface for damage...';
         });
         try {
-          await controller.resumePreview();
+          await _controller?.resumePreview();
         } catch (_) {}
-        if (mounted) {
+        if (mounted && !_isExiting) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('Failed to analyze photo: $e'),
@@ -336,63 +554,23 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   }
 
   Future<void> _pickFromGallery() async {
-    if (_isCapturing) return;
+    if (_isCapturing || _isExiting) return;
 
     try {
       final path = await DetectionService.instance.pickGalleryPhoto();
-      if (path != null && mounted) {
+      if (path != null && mounted && !_isExiting) {
         try {
           await _controller?.pausePreview();
         } catch (_) {}
+        if (!mounted || _isExiting) return;
         setState(() {
           _isCapturing = true;
-          _capturedImagePath = path;
-          _statusMessage = 'Detecting Road Hazards...';
-          _subStatusMessage = 'Running YOLOv8 neural network...';
         });
-
-        // Stage 1: Fast hazard detection
-        final initialResult = await DetectionService.instance.detectHazards(
-          path,
-          source: 'gallery',
-        );
-        if (!mounted) return;
-
-        final report = initialResult.report;
-        final potholeHazards = report.detections.where((d) {
-          final l = d.label.toLowerCase();
-          return l.contains('pothole') || l == 'd40';
-        }).toList();
-
-        DetectionResult finalResult = initialResult;
-
-        if (potholeHazards.isNotEmpty) {
-          setState(() {
-            _statusMessage = '${report.damageType} Detected!';
-            _subStatusMessage = 'Estimating cavity depth with Depth Anything V2...';
-          });
-          HapticFeedback.lightImpact();
-
-          await Future.delayed(const Duration(milliseconds: 350));
-          if (!mounted) return;
-
-          // Stage 2: Background isolate depth estimation
-          finalResult = await DetectionService.instance.estimateDepthForReport(initialResult);
-        } else if (report.detections.isNotEmpty) {
-          setState(() {
-            _statusMessage = '${report.damageType} Detected!';
-            _subStatusMessage = 'Finalizing hazard report...';
-          });
-          HapticFeedback.lightImpact();
-          await Future.delayed(const Duration(milliseconds: 350));
-        }
-
-        if (!mounted) return;
-        await _handlePostDetection(finalResult);
+        await _runDetectionPipeline(path, source: 'gallery');
       }
     } catch (e) {
       debugPrint('Error analyzing gallery image: $e');
-      if (mounted) {
+      if (mounted && !_isExiting) {
         setState(() {
           _isCapturing = false;
           _capturedImagePath = null;
@@ -402,7 +580,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
         try {
           await _controller?.resumePreview();
         } catch (_) {}
-        if (mounted) {
+        if (mounted && !_isExiting) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('Failed to analyze gallery photo: $e'),
@@ -415,6 +593,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   }
 
   Future<void> _handlePostDetection(DetectionResult result) async {
+    if (!mounted || _isExiting) return;
     final report = result.report;
     final isNoDamage = report.damageType.toLowerCase().contains('no damage') ||
         report.damageType.toLowerCase().contains('clear');
@@ -427,68 +606,85 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
         thresholdMeters: 18.0,
       );
 
-      if (nearby.isNotEmpty && mounted) {
-        final existing = nearby.first;
-        final action = await _showDuplicateMatchSheet(report, existing);
+      if (nearby.isNotEmpty && mounted && !_isExiting) {
+        // Multi-factor re-identification using HazardMatcher
+        HazardMatchResult? bestResult;
+        MapHazardItem? bestCandidate;
 
-        if (action == 'confirm') {
-          // Upvote existing hazard
-          await ReportRepository.instance.upvoteHazard(
-            existing.id,
-            photoPath: report.imagePath,
-          );
-          // Save verification record linked to parent
-          final linkedReport = report.copyWith(parentReportId: existing.id);
-          await ReportRepository.instance.addReport(linkedReport);
-          SyncService.instance.syncNow();
+        for (final candidate in nearby) {
+          final res = HazardMatcher.instance.evaluateMatch(report, candidate);
+          if (bestResult == null || res.similarityScore > bestResult.similarityScore) {
+            bestResult = res;
+            bestCandidate = candidate;
+          }
+        }
 
-          if (mounted) {
-            Navigator.of(context).pop(DetectionResult(
+        // Only display duplicate match modal if HSI indicates a genuine match candidate (HSI >= 0.48).
+        // If similarity is low (< 48%), it automatically separates without disturbing the user!
+        if (bestCandidate != null && bestResult != null && bestResult.isCandidate) {
+          final action = await _showDuplicateMatchSheet(report, bestCandidate, bestResult);
+          if (!mounted || _isExiting) return;
+
+          if (action == 'confirm') {
+            // Upvote existing hazard and append new photo to its historical gallery
+            await ReportRepository.instance.upvoteHazard(
+              bestCandidate.id,
+              photoPath: report.imagePath,
+              syncRemote: false,
+            );
+            // Save verification record linked to parent
+            final linkedReport = report.copyWith(parentReportId: bestCandidate.id);
+            await ReportRepository.instance.addReport(linkedReport);
+            SyncService.instance.syncNow();
+
+            await _popSafely(DetectionResult(
               report: linkedReport,
               confidence: result.confidence,
               isRealLocation: result.isRealLocation,
               imageSource: result.imageSource,
             ));
-          }
-          return;
-        } else if (action == 'resolve_vote') {
-          await ReportRepository.instance.voteResolveHazard(existing.id);
-          SyncService.instance.syncNow();
-
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(LocaleService.instance.t('resolve_vote_recorded')),
-                behavior: SnackBarBehavior.floating,
-                duration: const Duration(seconds: 3),
-              ),
+            return;
+          } else if (action == 'resolve_vote') {
+            await ReportRepository.instance.voteResolveHazard(
+              bestCandidate.id,
+              syncRemote: false,
             );
-            Navigator.of(context).pop(result);
+            SyncService.instance.syncNow();
+
+            if (mounted && !_isExiting) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(LocaleService.instance.t('resolve_vote_recorded')),
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 3),
+                ),
+              );
+            }
+            await _popSafely(result);
+            return;
           }
-          return;
         }
       }
     }
 
     // Show interactive Depth & Hazard Analysis Sheet
-    if (!isNoDamage && mounted) {
+    if (!isNoDamage && mounted && !_isExiting) {
       final shouldSave = await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
         builder: (ctx) => HazardDepthAnalysisSheet(report: report),
       );
+      if (!mounted || _isExiting) return;
 
       if (shouldSave != true) {
         // User tapped 'Retake' or dismissed sheet -> resume camera viewfinder cleanly
-        if (mounted) {
-          setState(() {
-            _isCapturing = false;
-            _capturedImagePath = null;
-            _statusMessage = 'Point camera at road';
-            _subStatusMessage = 'Inspecting road surface for damage...';
-          });
-        }
+        setState(() {
+          _isCapturing = false;
+          _capturedImagePath = null;
+          _statusMessage = 'Point camera at road';
+          _subStatusMessage = 'Inspecting road surface for damage...';
+        });
         try {
           await _controller?.resumePreview();
         } catch (_) {}
@@ -496,18 +692,18 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       }
     }
 
+    if (!mounted || _isExiting) return;
     // Default: Save new report & sync with Supabase
     await ReportRepository.instance.addReport(report);
     SyncService.instance.syncNow();
 
-    if (mounted) {
-      Navigator.of(context).pop(result);
-    }
+    await _popSafely(result);
   }
 
   Future<String?> _showDuplicateMatchSheet(
     DamageReport newReport,
     MapHazardItem existing,
+    HazardMatchResult matchResult,
   ) {
     final loc = LocaleService.instance;
     final severityColor = AppTheme.getSeverityColor(existing.severity);
@@ -545,12 +741,18 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppTheme.accentAmber.withValues(alpha: 0.15),
+                      color: matchResult.isStrongMatch
+                          ? Colors.green.withValues(alpha: 0.15)
+                          : AppTheme.accentAmber.withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
-                      Icons.warning_amber_rounded,
-                      color: AppTheme.accentAmber,
+                    child: Icon(
+                      matchResult.isStrongMatch
+                          ? Icons.auto_awesome
+                          : Icons.warning_amber_rounded,
+                      color: matchResult.isStrongMatch
+                          ? Colors.green.shade700
+                          : AppTheme.accentAmber,
                       size: 22,
                     ),
                   ),
@@ -560,7 +762,11 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          loc.t('hazard_already_reported'),
+                          matchResult.isStrongMatch
+                              ? (loc.isBangla
+                                  ? 'অনুরূপ ত্রুটি সনাক্ত (${loc.toBengaliDigits(matchResult.similarityPercentage)}% মিল)'
+                                  : 'Likely Duplicate (${matchResult.similarityPercentage}% Match)')
+                              : loc.t('hazard_already_reported'),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -581,7 +787,48 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+
+              // Match Similarity Metrics Breakdown Bar
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: matchResult.isStrongMatch
+                      ? Colors.green.shade50
+                      : Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: matchResult.isStrongMatch
+                        ? Colors.green.shade200
+                        : Colors.amber.shade200,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      matchResult.isStrongMatch ? Icons.verified : Icons.info_outline,
+                      size: 15,
+                      color: matchResult.isStrongMatch
+                          ? Colors.green.shade800
+                          : Colors.amber.shade900,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        matchResult.explanation,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: matchResult.isStrongMatch
+                              ? Colors.green.shade900
+                              : Colors.amber.shade900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
 
               // Comparison Cards Side-by-Side
               Row(
@@ -736,20 +983,31 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
-              // Button 1: Confirm Hazard (+1 Vote)
+              // Button 1: Confirm Hazard / Merge into History (+1 Vote)
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   onPressed: () => Navigator.of(ctx).pop('confirm'),
-                  icon: const Icon(Icons.thumb_up_alt_rounded, size: 16),
+                  icon: Icon(
+                    matchResult.isStrongMatch
+                        ? Icons.merge_type_rounded
+                        : Icons.thumb_up_alt_rounded,
+                    size: 16,
+                  ),
                   label: Text(
-                    loc.t('confirm_hazard_vote'),
+                    matchResult.isStrongMatch
+                        ? (loc.isBangla
+                            ? 'পূর্ববর্তী রিপোর্টে যুক্ত করুন (+১ ভোট)'
+                            : 'Confirm & Merge into History (+1)')
+                        : loc.t('confirm_hazard_vote'),
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.obsidianBlack,
+                    backgroundColor: matchResult.isStrongMatch
+                        ? AppTheme.accentOrange
+                        : AppTheme.obsidianBlack,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
@@ -767,7 +1025,9 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                   onPressed: () => Navigator.of(ctx).pop('new'),
                   icon: const Icon(Icons.add_location_alt_outlined, size: 16),
                   label: Text(
-                    loc.t('different_hazard'),
+                    loc.isBangla
+                        ? 'না, এটি নতুন ও ভিন্ন ত্রুটি'
+                        : 'No, Save as Separate New Hazard',
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                   style: OutlinedButton.styleFrom(
@@ -806,107 +1066,118 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        top: false,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Camera Preview or Frozen Photo
-            _buildCameraPreview(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _popSafely();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          top: false,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Camera Preview or Frozen Photo
+              _buildCameraPreview(),
 
-            // AI Target Reticle HUD Overlay (only while scanning live feed)
-            if (_capturedImagePath == null &&
-                _controller != null &&
-                _controller!.value.isInitialized)
-              _buildTargetReticle(),
+              // AI Target Reticle HUD Overlay (only while scanning live feed)
+              if (_capturedImagePath == null &&
+                  !_isExiting &&
+                  _controller != null &&
+                  _controller!.value.isInitialized)
+                _buildTargetReticle(),
 
-            // Top Bar Controls
-            Positioned(
-              top: MediaQuery.of(context).padding.top + 10,
-              left: 16,
-              right: 16,
-              child: _buildTopBar(),
-            ),
+              // Bottom Shutter & Controls
+              if (!_isCapturing)
+                Positioned(
+                  bottom: 28,
+                  left: 0,
+                  right: 0,
+                  child: _buildBottomControls(),
+                ),
 
-            // Bottom Shutter & Controls
-            if (!_isCapturing)
-              Positioned(
-                bottom: 28,
-                left: 0,
-                right: 0,
-                child: _buildBottomControls(),
-              ),
-
-            // Capturing & Analyzing Spinner Overlay
-            if (_isCapturing)
-              Container(
-                color: Colors.black.withValues(alpha: 0.40),
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 28,
-                      vertical: 22,
-                    ),
-                    margin: const EdgeInsets.symmetric(horizontal: 32),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: AppTheme.accentOrange.withValues(alpha: 0.4),
-                        width: 1.2,
+              // Capturing & Analyzing Spinner Overlay
+              if (_isCapturing)
+                Container(
+                  color: Colors.black.withValues(alpha: 0.40),
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 28,
+                        vertical: 22,
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.6),
-                          blurRadius: 24,
-                          spreadRadius: 4,
+                      margin: const EdgeInsets.symmetric(horizontal: 32),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: AppTheme.accentOrange.withValues(alpha: 0.4),
+                          width: 1.2,
                         ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: CircularProgressIndicator(
-                            color: AppTheme.accentOrange,
-                            strokeWidth: 3.2,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            blurRadius: 24,
+                            spreadRadius: 4,
                           ),
-                        ),
-                        const SizedBox(height: 18),
-                        Text(
-                          _statusMessage,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: CircularProgressIndicator(
+                              color: AppTheme.accentOrange,
+                              strokeWidth: 3.2,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _subStatusMessage,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppTheme.textSecondary,
-                            fontSize: 12,
+                          const SizedBox(height: 18),
+                          Text(
+                            _statusMessage,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 6),
+                          Text(
+                            _subStatusMessage,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: AppTheme.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
+
+              // Top Bar Controls (kept accessible above overlays so user can safely exit anytime)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 10,
+                left: 16,
+                right: 16,
+                child: _buildTopBar(),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildCameraPreview() {
+    if (_isExiting) {
+      return const ColoredBox(color: Colors.black);
+    }
     if (_capturedImagePath != null && File(_capturedImagePath!).existsSync()) {
       return Image.file(
         File(_capturedImagePath!),
@@ -987,13 +1258,44 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       );
     }
 
-    return FittedBox(
-      fit: BoxFit.cover,
-      child: SizedBox(
-        width: _controller!.value.previewSize?.height ?? 1080,
-        height: _controller!.value.previewSize?.width ?? 1920,
-        child: CameraPreview(_controller!),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (details) => _onViewfinderTap(details, constraints),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              FittedBox(
+                fit: BoxFit.cover,
+                child: SizedBox(
+                  width: _controller!.value.previewSize?.height ?? 1080,
+                  height: _controller!.value.previewSize?.width ?? 1920,
+                  child: CameraPreview(_controller!),
+                ),
+              ),
+              if (_focusPointScreen != null)
+                Positioned(
+                  left: _focusPointScreen!.dx - 28,
+                  top: _focusPointScreen!.dy - 28,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: AppTheme.accentAmber,
+                          width: 2.2,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1113,7 +1415,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
             backgroundColor: Colors.black.withValues(alpha: 0.5),
           ),
           icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _popSafely,
         ),
 
         // Camera Title Badge
@@ -1159,15 +1461,17 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                 ? AppTheme.accentAmber
                 : (_hasFlash ? Colors.white : Colors.white38),
           ),
-          onPressed: _hasFlash ? _toggleTorch : () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Flash is not available on this camera.'),
-                duration: Duration(seconds: 1),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          },
+          onPressed: (_isCapturing || _isExiting)
+              ? null
+              : (_hasFlash ? _toggleTorch : () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Flash is not available on this camera.'),
+                      duration: Duration(seconds: 1),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }),
         ),
       ],
     );

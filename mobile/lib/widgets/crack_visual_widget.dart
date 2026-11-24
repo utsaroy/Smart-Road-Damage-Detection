@@ -16,6 +16,8 @@ class CrackVisualWidget extends StatefulWidget {
   final bool showBoundingBox;
   final bool isThumbnail;
   final BoxFit initialFit;
+  final List<String>? galleryPhotos;
+  final int initialGalleryIndex;
 
   const CrackVisualWidget({
     super.key,
@@ -25,6 +27,8 @@ class CrackVisualWidget extends StatefulWidget {
     this.showBoundingBox = true,
     this.isThumbnail = false,
     this.initialFit = BoxFit.contain,
+    this.galleryPhotos,
+    this.initialGalleryIndex = 0,
   });
 
   @override
@@ -47,6 +51,8 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
   void didUpdateWidget(covariant CrackVisualWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.report.imagePath != widget.report.imagePath) {
+      _imageWidth = null;
+      _imageHeight = null;
       _resolveImageDimensions();
     }
   }
@@ -59,9 +65,17 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
     }
 
     final path = widget.report.imagePath;
-    if (path == null || path.isEmpty || !File(path).existsSync()) return;
+    if (path == null || path.isEmpty) return;
 
-    final imageProvider = FileImage(File(path));
+    final ImageProvider imageProvider;
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      imageProvider = NetworkImage(path);
+    } else if (File(path).existsSync()) {
+      imageProvider = FileImage(File(path));
+    } else {
+      return;
+    }
+
     final stream = imageProvider.resolve(ImageConfiguration.empty);
     late ImageStreamListener listener;
 
@@ -96,6 +110,13 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
     if (path == null || path.isEmpty) return;
     if (!path.startsWith('http') && !File(path).existsSync()) return;
 
+    final photos = (widget.galleryPhotos != null && widget.galleryPhotos!.isNotEmpty)
+        ? widget.galleryPhotos!
+        : widget.report.allPhotos;
+    final initialIdx = photos.isEmpty
+        ? 0
+        : widget.initialGalleryIndex.clamp(0, photos.length - 1);
+
     Navigator.of(context).push(
       MaterialPageRoute(
         fullscreenDialog: true,
@@ -103,6 +124,9 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
           report: widget.report,
           imageWidth: _imageWidth,
           imageHeight: _imageHeight,
+          showBoundingBox: widget.showBoundingBox,
+          galleryPhotos: photos.isNotEmpty ? photos : [path],
+          initialIndex: initialIdx,
         ),
       ),
     );
@@ -410,21 +434,54 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
   }
 }
 
-/// Fullscreen zoomable damage inspector with multi-hazard bounding boxes
-class _FullScreenDamageViewer extends StatelessWidget {
+/// Fullscreen zoomable & swipeable damage inspector with multi-hazard bounding boxes
+class _FullScreenDamageViewer extends StatefulWidget {
   final DamageReport report;
   final int? imageWidth;
   final int? imageHeight;
+  final bool showBoundingBox;
+  final List<String> galleryPhotos;
+  final int initialIndex;
 
   const _FullScreenDamageViewer({
     required this.report,
     this.imageWidth,
     this.imageHeight,
+    this.showBoundingBox = true,
+    this.galleryPhotos = const [],
+    this.initialIndex = 0,
   });
 
   @override
+  State<_FullScreenDamageViewer> createState() =>
+      _FullScreenDamageViewerState();
+}
+
+class _FullScreenDamageViewerState extends State<_FullScreenDamageViewer> {
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: widget.initialIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final report = widget.report;
     final severityColor = AppTheme.getSeverityColor(report.severity);
+    final photos = widget.galleryPhotos.isNotEmpty
+        ? widget.galleryPhotos
+        : (report.imagePath != null ? [report.imagePath!] : <String>[]);
+
     final detections = report.detections.isNotEmpty
         ? report.detections
         : (report.boundingBox != null
@@ -449,9 +506,14 @@ class _FullScreenDamageViewer extends StatelessWidget {
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black87,
+        foregroundColor: Colors.white,
         title: Text(
           titleText,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
         ),
         actions: [
           Center(
@@ -477,72 +539,126 @@ class _FullScreenDamageViewer extends StatelessWidget {
           ),
         ],
       ),
-      body: Center(
-        child: InteractiveViewer(
-          minScale: 0.8,
-          maxScale: 5.0,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final containerSize = Size(
-                constraints.maxWidth,
-                constraints.maxHeight,
-              );
-              final imgW = (imageWidth ?? 640).toDouble();
-              final imgH = (imageHeight ?? 640).toDouble();
-              final imageSize = Size(imgW, imgH);
+      body: Stack(
+        children: [
+          PageView.builder(
+            controller: _pageController,
+            itemCount: photos.length,
+            onPageChanged: (idx) => setState(() => _currentIndex = idx),
+            itemBuilder: (context, index) {
+              final photoPath = photos[index];
+              final showBoxesOnPage =
+                  index == 0 && (widget.showBoundingBox || photos.length > 1);
 
-              final fitted = applyBoxFit(
-                BoxFit.contain,
-                imageSize,
-                containerSize,
-              );
-              final destinationRect = Alignment.center.inscribe(
-                fitted.destination,
-                Offset.zero & containerSize,
-              );
+              return Center(
+                child: InteractiveViewer(
+                  minScale: 0.8,
+                  maxScale: 5.0,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final containerSize = Size(
+                        constraints.maxWidth,
+                        constraints.maxHeight,
+                      );
+                      final imgW = (index == 0
+                              ? (widget.imageWidth ?? 640)
+                              : 640)
+                          .toDouble();
+                      final imgH = (index == 0
+                              ? (widget.imageHeight ?? 640)
+                              : 640)
+                          .toDouble();
+                      final imageSize = Size(imgW, imgH);
 
-              final List<Widget> stackChildren = [
-                Positioned.fromRect(
-                  rect: destinationRect,
-                  child: ReportImage(
-                    imagePath: report.imagePath,
-                    fit: BoxFit.contain,
+                      final fitted = applyBoxFit(
+                        BoxFit.contain,
+                        imageSize,
+                        containerSize,
+                      );
+                      final destinationRect = Alignment.center.inscribe(
+                        fitted.destination,
+                        Offset.zero & containerSize,
+                      );
+
+                      final List<Widget> stackChildren = [
+                        Positioned.fromRect(
+                          rect: destinationRect,
+                          child: ReportImage(
+                            imagePath: photoPath,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ];
+
+                      if (showBoxesOnPage) {
+                        for (int i = 0; i < detections.length; i++) {
+                          final hazard = detections[i];
+                          final rawRect = hazard.rect;
+                          final labelText = detections.length > 1
+                              ? '#${i + 1} ${hazard.label}'
+                              : hazard.label;
+
+                          stackChildren.add(
+                            Positioned(
+                              left:
+                                  destinationRect.left +
+                                  rawRect.left * destinationRect.width,
+                              top:
+                                  destinationRect.top +
+                                  rawRect.top * destinationRect.height,
+                              width: rawRect.width * destinationRect.width,
+                              height: rawRect.height * destinationRect.height,
+                              child: CustomPaint(
+                                painter: _CornerBracketPainter(
+                                  color: severityColor,
+                                  tag: '${(hazard.confidence * 100).toInt()}%',
+                                  label: labelText,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                      }
+
+                      return Stack(children: stackChildren);
+                    },
                   ),
                 ),
-              ];
-
-              for (int i = 0; i < detections.length; i++) {
-                final hazard = detections[i];
-                final rawRect = hazard.rect;
-                final labelText = detections.length > 1
-                    ? '#${i + 1} ${hazard.label}'
-                    : hazard.label;
-
-                stackChildren.add(
-                  Positioned(
-                    left:
-                        destinationRect.left +
-                        rawRect.left * destinationRect.width,
-                    top:
-                        destinationRect.top +
-                        rawRect.top * destinationRect.height,
-                    width: rawRect.width * destinationRect.width,
-                    height: rawRect.height * destinationRect.height,
-                    child: CustomPaint(
-                      painter: _CornerBracketPainter(
-                        color: severityColor,
-                        tag: '${(hazard.confidence * 100).toInt()}%',
-                        label: labelText,
-                      ),
-                    ),
-                  ),
-                );
-              }
-
-              return Stack(children: stackChildren);
+              );
             },
           ),
-        ),
+          if (photos.length > 1)
+            Positioned(
+              bottom: 24,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.78),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppTheme.accentOrange.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Text(
+                    _currentIndex == 0
+                        ? 'Original AI Capture • 1 / ${photos.length}'
+                        : 'Verification #$_currentIndex • ${_currentIndex + 1} / ${photos.length}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

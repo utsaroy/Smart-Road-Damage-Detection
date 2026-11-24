@@ -11,6 +11,8 @@ import '../core/alert_service.dart';
 import '../core/auth_service.dart';
 import '../core/sync_service.dart';
 import '../core/location_service.dart';
+import '../core/tflite_detector.dart';
+import '../core/geo_tagger.dart';
 // Supabase backend active
 import '../core/locale_service.dart';
 import '../widgets/section_header.dart';
@@ -207,6 +209,10 @@ class ProfileScreen extends StatelessWidget {
 
                       // Severity Breakdown Progress Bars
                       _buildSeverityBreakdownBars(repo),
+                      const SizedBox(height: 16),
+
+                      // Local Upazilla Road Health Card
+                      _buildUpazillaHealthCard(),
                       const SizedBox(height: 24),
 
                       // 3. Recent Activity Section
@@ -473,8 +479,8 @@ class ProfileScreen extends StatelessWidget {
                       ? 'স্ক্যানকৃত দূরত্ব'
                       : 'Distance Scanned',
                   value: LocaleService.instance.isBangla
-                      ? '${LocaleService.instance.toBengaliDigits(stats.kmCovered)} কিমি'
-                      : '${stats.kmCovered} km',
+                      ? '${LocaleService.instance.toBengaliDigits(stats.kmCovered.toStringAsFixed(2))} কিমি'
+                      : '${stats.kmCovered.toStringAsFixed(2)} km',
                   icon: Icons.route_rounded,
                   color: AppTheme.longitudinalCrack,
                 ),
@@ -784,6 +790,186 @@ class ProfileScreen extends StatelessWidget {
           }),
         ],
       ),
+    );
+  }
+
+  /// Local Upazilla Road Health Card sourced from Supabase `view_upazilla_hazard_density`
+  Widget _buildUpazillaHealthCard() {
+    final loc = LocaleService.instance;
+    final currentLatLng = LocationService.instance.lastKnownLocation;
+    final region = GeoTagger.resolve(
+      currentLatLng.latitude,
+      currentLatLng.longitude,
+    );
+
+    return FutureBuilder<UpazillaDensityStats?>(
+      future: SyncService.instance.fetchUpazillaRoadHealth(
+        upazilla: region.upazilla,
+        district: region.district,
+      ),
+      builder: (context, snapshot) {
+        final stats = snapshot.data;
+        final areaTitle = stats != null
+            ? (loc.isBangla
+                ? '${stats.upazillaBn}, ${stats.districtBn}'
+                : '${stats.upazillaEn}, ${stats.districtEn}')
+            : '${region.upazilla}, ${region.district}';
+
+        final totalHazards = stats?.totalHazards ?? 0;
+        final resolvedHazards = stats?.resolvedHazards ?? 0;
+        final densityPerKm = stats?.hazardDensityPerKm ?? 0.0;
+        final resolvedRate = totalHazards > 0
+            ? (resolvedHazards / totalHazards).clamp(0.0, 1.0)
+            : 0.0;
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: AppTheme.borderMedium, width: 1.2),
+            boxShadow: AppTheme.cardShadow,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentCyan.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.add_road_rounded,
+                      size: 18,
+                      color: AppTheme.obsidianBlack,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          loc.isBangla
+                              ? 'স্থানীয় সড়কের অবস্থা'
+                              : 'Local Upazilla Road Health',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          areaTitle,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (stats != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.chipBackground,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppTheme.borderLight),
+                      ),
+                      child: Text(
+                        loc.isBangla
+                            ? '${loc.toBengaliDigits(densityPerKm.toStringAsFixed(2))}/কিমি'
+                            : '${densityPerKm.toStringAsFixed(2)}/km',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (stats == null)
+                Text(
+                  loc.isBangla
+                      ? 'লাইভ উপজেলা সড়ক পরিসংখ্যান দেখতে অনলাইনে সিঙ্ক করুন।'
+                      : 'Connect & sync with cloud to view live municipal density stats for your Upazilla.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.textMuted,
+                    height: 1.35,
+                  ),
+                )
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildActivityStatItem(
+                        title: loc.isBangla ? 'মোট ঝুঁকি' : 'Total Hazards',
+                        value: loc.toBengaliDigits(stats.totalHazards),
+                        icon: Icons.warning_amber_rounded,
+                        color: AppTheme.accentOrange,
+                      ),
+                    ),
+                    Container(width: 1, height: 34, color: AppTheme.borderLight),
+                    Expanded(
+                      child: _buildActivityStatItem(
+                        title: loc.isBangla ? 'অপেক্ষমাণ' : 'Pending',
+                        value: loc.toBengaliDigits(stats.pendingRepairs),
+                        icon: Icons.build_circle_outlined,
+                        color: AppTheme.severityHigh,
+                      ),
+                    ),
+                    Container(width: 1, height: 34, color: AppTheme.borderLight),
+                    Expanded(
+                      child: _buildActivityStatItem(
+                        title: loc.isBangla ? 'সমাধানকৃত' : 'Resolved',
+                        value: loc.toBengaliDigits(stats.resolvedHazards),
+                        icon: Icons.verified_rounded,
+                        color: AppTheme.severityLow,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: resolvedRate,
+                    backgroundColor: AppTheme.chipBackground,
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      AppTheme.severityLow,
+                    ),
+                    minHeight: 5,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  loc.isBangla
+                      ? 'মেরামত সম্পন্ন: ${loc.toBengaliDigits((resolvedRate * 100).round())}% • মোট সড়ক নেটওয়ার্ক ${loc.toBengaliDigits(stats.roadNetworkKm.toStringAsFixed(0))} কিমি'
+                      : 'Repair completion: ${(resolvedRate * 100).round()}% • Road network ${stats.roadNetworkKm.toStringAsFixed(0)} km',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppTheme.textMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1540,6 +1726,10 @@ class ProfileScreen extends StatelessWidget {
 
   /// Model Information Card
   Widget _buildModelManagementCard(BuildContext context) {
+    final loc = LocaleService.instance;
+    final detector = TFLiteDetector.instance;
+    final info = detector.currentModelInfo;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1573,8 +1763,8 @@ class ProfileScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'best.tflite (YOLOv8 On-Device)',
-                      style: TextStyle(
+                      '${info.name} (YOLOv8 On-Device)',
+                      style: const TextStyle(
                         color: AppTheme.textPrimary,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -1582,12 +1772,16 @@ class ProfileScreen extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
-                      LocaleService.instance.isBangla
-                          ? 'প্রি-ট্রেইন্ড মডেল (১২.৪ এমবি)'
-                          : 'Pre-trained Model(12.4 MB)',
-                      style: TextStyle(
+                      info.isCustom
+                          ? (loc.isBangla
+                              ? 'কাস্টম মডেল (${info.fileSizeStr}) + Depth Anything V2'
+                              : 'Custom Model (${info.fileSizeStr}) + Depth Anything V2')
+                          : (loc.isBangla
+                              ? 'অন-ডিভাইস এআই মডেল + Depth Anything V2'
+                              : 'On-Device YOLO (${info.fileSizeStr}) + Depth Anything V2'),
+                      style: const TextStyle(
                         color: AppTheme.textSecondary,
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
@@ -1607,8 +1801,8 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  LocaleService.instance.isBangla ? 'সক্রিয়' : 'Active',
-                  style: TextStyle(
+                  loc.isBangla ? 'সক্রিয়' : 'Active',
+                  style: const TextStyle(
                     color: AppTheme.severityLow,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -1633,12 +1827,10 @@ class ProfileScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _buildSpecItem(
-                        label: LocaleService.instance.isBangla
-                            ? 'রেজোলিউশন'
-                            : 'Resolution',
-                        value: LocaleService.instance.isBangla
-                            ? '৬৪০ × ৬৪০ পিক্সেল'
-                            : '640 × 640 px',
+                        label: loc.isBangla ? 'রেজোলিউশন' : 'Resolution',
+                        value: loc.isBangla
+                            ? '${loc.toBengaliDigits(info.inputWidth)} × ${loc.toBengaliDigits(info.inputHeight)} পিক্সেল'
+                            : '${info.resolutionStr} px',
                         icon: Icons.aspect_ratio_rounded,
                       ),
                     ),
@@ -1649,10 +1841,8 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     Expanded(
                       child: _buildSpecItem(
-                        label: LocaleService.instance.isBangla
-                            ? 'লেআউট'
-                            : 'Layout',
-                        value: 'NCHW (Planar)',
+                        label: loc.isBangla ? 'লেআউট' : 'Layout',
+                        value: info.tensorLayoutStr,
                         icon: Icons.layers_rounded,
                       ),
                     ),
@@ -1663,12 +1853,8 @@ class ProfileScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _buildSpecItem(
-                        label: LocaleService.instance.isBangla
-                            ? 'টেনসর'
-                            : 'Tensors',
-                        value: LocaleService.instance.isBangla
-                            ? '১ × ৮ × ৮৪০০'
-                            : '1 × 8 × 8400',
+                        label: loc.isBangla ? 'টেনসর' : 'Tensors',
+                        value: loc.toBengaliDigits(info.outputShapeStr),
                         icon: Icons.grid_view_rounded,
                       ),
                     ),
@@ -1679,12 +1865,10 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     Expanded(
                       child: _buildSpecItem(
-                        label: LocaleService.instance.isBangla
-                            ? 'শ্রেণি'
-                            : 'Classes',
-                        value: LocaleService.instance.isBangla
-                            ? '১টি ক্ষতির ধরন'
-                            : '1 damage types',
+                        label: loc.isBangla ? 'শ্রেণি' : 'Classes',
+                        value: loc.isBangla
+                            ? '${loc.toBengaliDigits(info.numClasses)}টি ক্ষতির ধরন'
+                            : '${info.numClasses} damage ${info.numClasses == 1 ? 'type' : 'types'}',
                         icon: Icons.category_rounded,
                       ),
                     ),
@@ -1762,8 +1946,8 @@ class ProfileScreen extends StatelessWidget {
                         : 'Syncing reports & photos with Supabase...')
                   : (pending > 0
                         ? (LocaleService.instance.isBangla
-                              ? 'টি ছবি আপলোড বাকি'
-                              : ' pending photo upload(s)')
+                              ? '${LocaleService.instance.toBengaliDigits(pending)}টি ছবি আপলোড বাকি'
+                              : '$pending pending photo upload(s)')
                         : (LocaleService.instance.isBangla
                               ? 'সকল সড়ক ক্ষতির তথ্য সমন্বিত'
                               : 'All road hazard records synchronized')),
@@ -1879,8 +2063,8 @@ class ProfileScreen extends StatelessWidget {
                       ),
                       content: Text(
                         LocaleService.instance.isBangla
-                            ? 'আপনি কি নিশ্চিত যে আপনি  থেকে লগআউট করতে চান?'
-                            : 'Are you sure you want to log out of ?',
+                            ? 'আপনি কি নিশ্চিত যে আপনি ${LocaleService.instance.appName} থেকে লগআউট করতে চান?'
+                            : 'Are you sure you want to log out of ${LocaleService.instance.appName}?',
                         style: const TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 13,

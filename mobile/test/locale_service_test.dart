@@ -49,6 +49,10 @@ void main() {
       // Status translations
       expect(locale.translateStatus('pending'), 'অপেক্ষমাণ');
       expect(locale.translateStatus('detected'), 'সনাক্তকৃত');
+      expect(locale.translateStatus('assigned'), 'কর্মী নিযুক্ত');
+      expect(locale.translateStatus('under_repair'), 'মেরামত চলছে');
+      expect(locale.translateStatus('verified_repaired'), 'যাচাইকৃত সমাধান');
+      expect(locale.translateStatus('rework_required'), 'পুনঃমেরামত প্রয়োজন');
       expect(locale.translateStatus('resolved'), 'সমাধানকৃত');
     });
 

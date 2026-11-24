@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 
@@ -94,10 +95,47 @@ class CompassService extends ChangeNotifier {
   }
 
   /// Shortest angle difference in range [-180, 180]
-  double _calcShortestAngleDiff(double target, double current) {
+  static double shortestAngleDiff(double target, double current) {
     double diff = (target - current + 180.0) % 360.0 - 180.0;
     return diff < -180.0 ? diff + 360.0 : diff;
   }
+
+  /// Initial geodesic compass bearing in degrees [0, 360) from point 1 to point 2.
+  static double bearingBetween(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
+    const double toRad = math.pi / 180.0;
+    const double toDeg = 180.0 / math.pi;
+    final phi1 = lat1 * toRad;
+    final phi2 = lat2 * toRad;
+    final dLon = (lon2 - lon1) * toRad;
+
+    final y = math.sin(dLon) * math.cos(phi2);
+    final x = math.cos(phi1) * math.sin(phi2) -
+        math.sin(phi1) * math.cos(phi2) * math.cos(dLon);
+    final brng = math.atan2(y, x) * toDeg;
+    return (brng % 360.0 + 360.0) % 360.0;
+  }
+
+  /// Returns true if target coordinate lies within +/- [halfConeDeg] of [headingDeg].
+  static bool isAheadInCone({
+    required double userLat,
+    required double userLng,
+    required double targetLat,
+    required double targetLng,
+    required double headingDeg,
+    double halfConeDeg = 65.0,
+  }) {
+    final bearing = bearingBetween(userLat, userLng, targetLat, targetLng);
+    return shortestAngleDiff(bearing, headingDeg).abs() <= halfConeDeg;
+  }
+
+  /// Shortest angle difference in range [-180, 180]
+  double _calcShortestAngleDiff(double target, double current) =>
+      shortestAngleDiff(target, current);
 
   @override
   void dispose() {

@@ -45,6 +45,7 @@ class _HomeScreenState extends State<HomeScreen>
   double _currentCompassHeading = CompassService.instance.currentHeading;
   String? _lastAlertedHazardId;
   DateTime? _lastAlertTime;
+  String? _dismissedBannerHazardId;
 
   String _selectedCategory = 'All';
   final String _searchQuery = '';
@@ -116,6 +117,13 @@ class _HomeScreenState extends State<HomeScreen>
       ) {
         if (mounted) {
           final newLoc = LatLng(pos.latitude, pos.longitude);
+          final movedMeters = LocationService.instance.distanceBetween(
+            _userLocation.latitude,
+            _userLocation.longitude,
+            newLoc.latitude,
+            newLoc.longitude,
+          );
+          ReportRepository.instance.recordDistanceTraveled(movedMeters);
           setState(() {
             _userLocation = newLoc;
           });
@@ -151,7 +159,12 @@ class _HomeScreenState extends State<HomeScreen>
   ) async {
     if (!repo.radarActive) return;
 
-    final alerts = repo.getAlertsNearLocation(userLoc);
+    final hasCompass = CompassService.instance.hasCompassSensor;
+    final alerts = repo.getAlertsNearLocation(
+      userLoc,
+      headingDegrees: hasCompass ? _currentCompassHeading : null,
+      forwardOnly: hasCompass,
+    );
     if (alerts.isEmpty) return;
 
     final closest = alerts.first;
@@ -175,9 +188,10 @@ class _HomeScreenState extends State<HomeScreen>
               sound: repo.soundAlertsEnabled,
               vibrate: repo.vibrationEnabled,
               notification: false,
+              hazardId: closest.id,
               title: '${closest.severity} ${closest.damageType} Alert',
               message:
-                  '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} away',
+                  '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} ahead',
             );
             return;
           }
@@ -188,9 +202,10 @@ class _HomeScreenState extends State<HomeScreen>
         sound: repo.soundAlertsEnabled,
         vibrate: repo.vibrationEnabled,
         notification: repo.pushNotificationsEnabled,
+        hazardId: closest.id,
         title: '${closest.severity} ${closest.damageType} Alert',
         message:
-            '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} away',
+            '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} ahead',
       );
     }
   }
@@ -404,6 +419,25 @@ class _HomeScreenState extends State<HomeScreen>
                       children: [
                         const SizedBox(height: 6),
 
+                        // Live Approaching Hazard HUD Banner (when active alerts in forward cone/radius)
+                        ...() {
+                          final hasCompass = CompassService.instance.hasCompassSensor;
+                          final activeAlerts = repo.getAlertsNearLocation(
+                            effectiveLocation,
+                            headingDegrees: hasCompass ? _currentCompassHeading : null,
+                            forwardOnly: hasCompass,
+                          );
+                          if (activeAlerts.isEmpty) return <Widget>[];
+                          final headAlert = activeAlerts.first;
+                          if (_dismissedBannerHazardId == headAlert.id) {
+                            return <Widget>[];
+                          }
+                          return [
+                            _buildApproachingHazardBanner(headAlert),
+                            const SizedBox(height: 12),
+                          ];
+                        }(),
+
                         // Live Map Preview Card
                         _buildMapPreviewCard(
                           repo,
@@ -553,6 +587,84 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Widget _buildApproachingHazardBanner(MapHazardItem hazard) {
+    final loc = LocaleService.instance;
+    final severityColor = AppTheme.getSeverityColor(hazard.severity);
+    final distText = hazard.distanceMeters < 1000
+        ? (loc.isBangla
+            ? '${loc.toBengaliDigits(hazard.distanceMeters.round())} মিটার সামনে'
+            : '${hazard.distanceMeters.round()}m ahead')
+        : (loc.isBangla
+            ? '${loc.toBengaliDigits((hazard.distanceMeters / 1000).toStringAsFixed(1))} কিমি সামনে'
+            : '${(hazard.distanceMeters / 1000).toStringAsFixed(1)}km ahead');
+
+    return GestureDetector(
+      onTap: () => _showHazardDetailDialog(hazard),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: severityColor.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: severityColor.withValues(alpha: 0.55),
+            width: 1.4,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: severityColor.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.warning_amber_rounded,
+                size: 19,
+                color: severityColor,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    loc.isBangla
+                        ? 'সতর্কতা: ${loc.translateDamageType(hazard.damageType)}'
+                        : 'Hazard Ahead: ${loc.translateDamageType(hazard.damageType)}',
+                    style: TextStyle(
+                      color: severityColor,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    '$distText • ${loc.translateSeverity(hazard.severity)}',
+                    style: const TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close_rounded, size: 17, color: AppTheme.textMuted),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              onPressed: () => setState(() => _dismissedBannerHazardId = hazard.id),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Clickable live map preview card embedding FlutterMap with Dark Matrix tiles
   Widget _buildMapPreviewCard(
     ReportRepository repo,
@@ -560,7 +672,12 @@ class _HomeScreenState extends State<HomeScreen>
     int userCaptureCount,
   ) {
     final displayCenter = _userLocation;
-    final inRadiusHazards = repo.getAlertsNearLocation(displayCenter);
+    final hasCompass = CompassService.instance.hasCompassSensor;
+    final inRadiusHazards = repo.getAlertsNearLocation(
+      displayCenter,
+      headingDegrees: hasCompass ? _currentCompassHeading : null,
+      forwardOnly: hasCompass,
+    );
     final hasHazardInRadius = inRadiusHazards.isNotEmpty;
     final alertColor = hasHazardInRadius
         ? AppTheme.getSeverityColor(inRadiusHazards.first.severity)
@@ -740,9 +857,9 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                         // Real Hazard & Detection Pins (Perpendicular pin with ground disc)
                         ...mapHazards.map((hazard) {
-                          final severityColor = AppTheme.getSeverityColor(
-                            hazard.severity,
-                          );
+                          final severityColor = hazard.isResolved
+                              ? AppTheme.severityLow
+                              : AppTheme.getSeverityColor(hazard.severity);
                           return Marker(
                             point: LatLng(hazard.latitude, hazard.longitude),
                             width: 36,

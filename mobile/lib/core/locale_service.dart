@@ -164,10 +164,26 @@ class LocaleService extends ChangeNotifier {
   String translateStatus(String status) {
     final s = status.trim().toLowerCase();
     if (!isBangla) {
-      if (s == 'pending_resolution') return 'Pending Repair';
-      return status.isNotEmpty
-          ? '${status[0].toUpperCase()}${status.substring(1)}'
-          : status;
+      switch (s) {
+        case 'pending_resolution':
+          return 'Pending Repair';
+        case 'assigned':
+          return 'Crew Assigned';
+        case 'under_repair':
+          return 'Under Repair';
+        case 'repair_submitted':
+          return 'Repair Submitted';
+        case 'verified_repaired':
+          return 'Verified Repaired';
+        case 'rework_required':
+          return 'Rework Required';
+        case 'rejected':
+          return 'Rejected';
+        default:
+          return status.isNotEmpty
+              ? '${status[0].toUpperCase()}${status.substring(1)}'
+              : status;
+      }
     }
     switch (s) {
       case 'pending':
@@ -176,10 +192,22 @@ class LocaleService extends ChangeNotifier {
         return 'প্রক্রিয়াধীন';
       case 'detected':
         return 'সনাক্তকৃত';
+      case 'assigned':
+        return 'কর্মী নিযুক্ত';
+      case 'under_repair':
+        return 'মেরামত চলছে';
+      case 'repair_submitted':
+        return 'মেরামত জমা';
       case 'pending_resolution':
         return 'মেরামত অপেক্ষমাণ';
+      case 'verified_repaired':
+        return 'যাচাইকৃত সমাধান';
+      case 'rework_required':
+        return 'পুনঃমেরামত প্রয়োজন';
       case 'resolved':
         return 'সমাধানকৃত';
+      case 'rejected':
+        return 'বাতিলকৃত';
       default:
         return status;
     }

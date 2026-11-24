@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/models.dart';
 import '../core/locale_service.dart';
 import 'crack_visual_widget.dart';
+import 'report_image.dart';
 
 /// Interactive MiDaS Monocular Depth Analysis Widget.
 /// Allows toggling between the raw RGB camera photo (with YOLO box)
@@ -25,16 +26,22 @@ class MidasDepthAnalysisView extends StatefulWidget {
 }
 
 class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
-  // 0: Camera Capture, 1: MiDaS Depth Relief
+  // 0: Camera Capture, 1: Depth Anything Relief, 2: Blended RGB + Depth Overlay
   int _activeViewIndex = 0;
+  double _overlayOpacity = 0.60;
+
+  bool _hasMediaPath(String? path) {
+    if (path == null || path.isEmpty) return false;
+    return path.startsWith('http://') ||
+        path.startsWith('https://') ||
+        File(path).existsSync();
+  }
 
   @override
   Widget build(BuildContext context) {
     final loc = LocaleService.instance;
     final report = widget.report;
-    final hasDepthMap = report.depthMapPath != null &&
-        report.depthMapPath!.isNotEmpty &&
-        File(report.depthMapPath!).existsSync();
+    final hasDepthMap = _hasMediaPath(report.depthMapPath);
 
     final depthCm = report.estimatedDepthCm ?? 0.0;
     final rimLevel = report.roadRimLevel ?? 0.0;
@@ -64,7 +71,7 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
                   child: _buildTabPill(
                     index: 0,
                     icon: Icons.camera_alt_outlined,
-                    label: loc.isBangla ? 'ক্যামেরা ছবি' : 'Camera View',
+                    label: loc.isBangla ? 'ছবি' : 'Photo',
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -72,7 +79,16 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
                   child: _buildTabPill(
                     index: 1,
                     icon: Icons.layers_outlined,
-                    label: loc.isBangla ? 'গভীরতা রিলিফ ম্যাপ' : 'Depth Relief Map',
+                    label: loc.isBangla ? 'গভীরতা ম্যাপ' : 'Depth Map',
+                    isHighlight: true,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: _buildTabPill(
+                    index: 2,
+                    icon: Icons.gradient_rounded,
+                    label: loc.isBangla ? 'ওভারলে' : 'Overlay',
                     isHighlight: true,
                   ),
                 ),
@@ -98,11 +114,13 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                // Layer 1: Image (Camera Photo or Depth Heatmap)
+                // Layer 1: Image (Camera Photo, Depth Heatmap, or Blended Overlay)
                 if (_activeViewIndex == 0 || !hasDepthMap)
                   _buildCameraView(report)
+                else if (_activeViewIndex == 1)
+                  _buildDepthHeatmapView(report)
                 else
-                  _buildDepthHeatmapView(report),
+                  _buildBlendedOverlayView(report),
 
                 // Top Badge
                 Positioned(
@@ -124,7 +142,9 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
                         Icon(
                           _activeViewIndex == 0
                               ? Icons.camera_alt_outlined
-                              : Icons.radar_rounded,
+                              : (_activeViewIndex == 2
+                                  ? Icons.gradient_rounded
+                                  : Icons.radar_rounded),
                           size: 13,
                           color: _activeViewIndex == 0
                               ? Colors.white
@@ -134,7 +154,11 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
                         Text(
                           _activeViewIndex == 0
                               ? (loc.isBangla ? 'আসল ছবি' : 'Original Photo')
-                              : 'Depth Anything V2 Relief',
+                              : (_activeViewIndex == 2
+                                  ? (loc.isBangla
+                                      ? 'ওভারলে (${loc.toBengaliDigits((_overlayOpacity * 100).round())}%)'
+                                      : 'Blended Overlay (${(_overlayOpacity * 100).round()}%)')
+                                  : 'Depth Anything V2 Relief'),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,
@@ -175,8 +199,14 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
           ),
         ),
 
-        // Color Scale Bar (Only shown when MiDaS Depth Map is active)
-        if (_activeViewIndex == 1 && hasDepthMap) ...[
+        // Overlay Opacity Blend Slider
+        if (_activeViewIndex == 2 && hasDepthMap) ...[
+          const SizedBox(height: 8),
+          _buildOverlayOpacitySlider(loc),
+        ],
+
+        // Color Scale Bar (Shown for Depth Map & Blended Overlay)
+        if ((_activeViewIndex == 1 || _activeViewIndex == 2) && hasDepthMap) ...[
           const SizedBox(height: 8),
           _buildDepthScaleLegend(loc),
         ],
@@ -257,7 +287,7 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
   }
 
   Widget _buildCameraView(DamageReport report) {
-    if (report.imagePath != null && File(report.imagePath!).existsSync()) {
+    if (_hasMediaPath(report.imagePath)) {
       return CrackVisualWidget(
         report: report,
         height: widget.isCompact ? 220 : 280,
@@ -273,14 +303,12 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
   }
 
   Widget _buildDepthHeatmapView(DamageReport report) {
-    final heatmapFile = File(report.depthMapPath!);
     return Stack(
       children: [
         Positioned.fill(
-          child: Image.file(
-            heatmapFile,
+          child: ReportImage(
+            imagePath: report.depthMapPath,
             fit: BoxFit.cover,
-            filterQuality: FilterQuality.medium,
           ),
         ),
         // Overlay Bounding Box on Heatmap to highlight the cavity core
@@ -291,6 +319,87 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildBlendedOverlayView(DamageReport report) {
+    return Stack(
+      children: [
+        if (_hasMediaPath(report.imagePath))
+          Positioned.fill(
+            child: ReportImage(
+              imagePath: report.imagePath,
+              fit: BoxFit.cover,
+            ),
+          ),
+        Positioned.fill(
+          child: Opacity(
+            opacity: _overlayOpacity,
+            child: ReportImage(
+              imagePath: report.depthMapPath,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        if (report.detections.isNotEmpty)
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _HeatmapBoxPainter(report.detections),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildOverlayOpacitySlider(LocaleService loc) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppTheme.chipBackground,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderLight),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.opacity_rounded, size: 15, color: AppTheme.primary),
+          const SizedBox(width: 6),
+          Text(
+            loc.isBangla ? 'তাপচিত্রের স্বচ্ছতা' : 'Depth Opacity',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              ),
+              child: Slider(
+                value: _overlayOpacity,
+                min: 0.15,
+                max: 0.95,
+                activeColor: AppTheme.primary,
+                inactiveColor: AppTheme.borderMedium,
+                onChanged: (v) => setState(() => _overlayOpacity = v),
+              ),
+            ),
+          ),
+          Text(
+            loc.isBangla
+                ? '${loc.toBengaliDigits((_overlayOpacity * 100).round())}%'
+                : '${(_overlayOpacity * 100).round()}%',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.primary,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -310,11 +419,11 @@ class _MidasDepthAnalysisViewState extends State<MidasDepthAnalysisView> {
               borderRadius: BorderRadius.circular(4),
               gradient: const LinearGradient(
                 colors: [
-                  Color(0xFF190A5A), // Low disparity (Cavity Floor)
-                  Color(0xFF0F46E1),
-                  Color(0xFF14C878),
-                  Color(0xFFFAB914),
-                  Color(0xFFEB2341), // High disparity (Road Rim Surface)
+                  Color(0xFF000004), // INFERNO: Deep Black/Purple (Cavity Floor)
+                  Color(0xFF57106E), // INFERNO: Indigo/Violet
+                  Color(0xFFBC3754), // INFERNO: Crimson/Magenta
+                  Color(0xFFF98C0A), // INFERNO: Warm Orange
+                  Color(0xFFFCFFA4), // INFERNO: Bright Yellow (Road Rim Surface)
                 ],
               ),
             ),

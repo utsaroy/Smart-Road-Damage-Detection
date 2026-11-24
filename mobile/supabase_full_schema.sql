@@ -24,6 +24,7 @@
 -- ------------------------------------------------------------------------------
 DROP VIEW IF EXISTS public.view_authority_kpis CASCADE;
 DROP VIEW IF EXISTS public.view_upazilla_hazard_density CASCADE;
+DROP FUNCTION IF EXISTS public.get_nearby_hazards(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION);
 DROP TABLE IF EXISTS public.community_votes CASCADE;
 DROP TABLE IF EXISTS public.engineer_verifications CASCADE;
 DROP TABLE IF EXISTS public.repair_proofs CASCADE;
@@ -184,6 +185,8 @@ CREATE TABLE public.damage_reports (
     -- Media URLs
     image_url TEXT,
     depth_map_url TEXT,
+    visual_hash VARCHAR(32),
+    gallery_photos JSONB NOT NULL DEFAULT '[]'::jsonb,
     
     -- Dynamic Prioritization & Inspection
     priority_score NUMERIC(5, 2) NOT NULL DEFAULT 0.00,
@@ -211,6 +214,44 @@ CREATE INDEX idx_damage_reports_status ON public.damage_reports(status);
 CREATE INDEX idx_damage_reports_priority ON public.damage_reports(priority_score DESC);
 CREATE INDEX idx_damage_reports_created ON public.damage_reports(created_at DESC);
 CREATE INDEX idx_damage_reports_parent ON public.damage_reports(parent_report_id);
+
+-- Geospatial Nearby Hazards RPC used by Mobile SyncService (/rest/v1/rpc/get_nearby_hazards)
+CREATE OR REPLACE FUNCTION public.get_nearby_hazards(
+    user_lat DOUBLE PRECISION,
+    user_lon DOUBLE PRECISION,
+    radius_meters DOUBLE PRECISION DEFAULT 5000
+)
+RETURNS SETOF public.damage_reports
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+    SELECT dr.*
+    FROM public.damage_reports dr
+    WHERE dr.status != 'rejected'
+      AND dr.latitude BETWEEN (user_lat - (radius_meters / 111320.0))
+                          AND (user_lat + (radius_meters / 111320.0))
+      AND dr.longitude BETWEEN (user_lon - (radius_meters / (111320.0 * GREATEST(ABS(COS(RADIANS(user_lat))), 0.01))))
+                           AND (user_lon + (radius_meters / (111320.0 * GREATEST(ABS(COS(RADIANS(user_lat))), 0.01))))
+      AND (
+          6371000.0 * ACOS(
+              LEAST(
+                  1.0,
+                  GREATEST(
+                      -1.0,
+                      COS(RADIANS(user_lat)) * COS(RADIANS(dr.latitude)) *
+                      COS(RADIANS(dr.longitude) - RADIANS(user_lon)) +
+                      SIN(RADIANS(user_lat)) * SIN(RADIANS(dr.latitude))
+                  )
+              )
+          )
+      ) <= radius_meters
+    ORDER BY dr.created_at DESC
+    LIMIT 200;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_nearby_hazards(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION) TO anon, authenticated;
 
 -- ------------------------------------------------------------------------------
 -- 5. DYNAMIC PRIORITY SCORE TRIGGER (0 to 100 Scale)
