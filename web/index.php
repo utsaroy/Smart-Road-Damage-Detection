@@ -5,6 +5,7 @@
  */
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/geo_helper.php';
 
 // Auth check: Must be logged in, otherwise redirect to login.php
 $currentUser = Auth::requireLogin('authority');
@@ -21,85 +22,221 @@ require_once __DIR__ . '/includes/header.php';
             upazilla: <?= json_encode($currentUser['upazilla'] ?? '') ?>,
             district: <?= json_encode($currentUser['district'] ?? '') ?>
         };
+        window.DEFAULT_BD_GEO_HIERARCHY = <?= json_encode(BangladeshGeo::getHierarchy(), JSON_UNESCAPED_UNICODE) ?>;
     </script>
 
+    <!-- Overview View: KPI Metric Summary Tiles + Quick Shortcuts -->
+    <div data-auth-view="overview" class="space-y-6">
     <!-- KPI Metric Summary Tiles -->
-    <section class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
+    <section class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3.5">
         <!-- Total Detected -->
-        <div class="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between text-slate-500 mb-2">
-                <span class="text-[11px] font-bold uppercase tracking-wider" data-i18n="kpi_total_hazards">Total Hazards</span>
-                <i data-lucide="layers" class="w-4 h-4 text-sky-600"></i>
+        <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
+            <div class="flex items-center justify-between text-slate-500 mb-2.5">
+                <span class="text-xs font-bold uppercase tracking-wider" data-i18n="kpi_total_hazards">Total Hazards</span>
+                <i data-lucide="layers" class="w-5 h-5 text-sky-600 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-total" class="text-2xl font-black text-slate-900 tracking-tight">0</span>
-                <span class="text-[11px] font-medium text-slate-400" data-i18n="kpi_detected">detected</span>
+                <span id="stat-total" class="text-3xl font-black text-slate-900 tracking-tight">0</span>
+                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_detected">detected</span>
             </div>
         </div>
 
         <!-- High & Critical Severity -->
-        <div class="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-rose-600" data-i18n="kpi_critical_high">Critical / High</span>
-                <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-500"></i>
+        <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
+            <div class="flex items-center justify-between mb-2.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-rose-600" data-i18n="kpi_critical_high">Critical / High</span>
+                <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-high" class="text-2xl font-black text-rose-600 tracking-tight">0</span>
-                <span class="text-[11px] font-medium text-rose-400" data-i18n="kpi_priority">priority</span>
+                <span id="stat-high" class="text-3xl font-black text-rose-600 tracking-tight">0</span>
+                <span class="text-xs font-medium text-rose-400" data-i18n="kpi_priority">priority</span>
             </div>
         </div>
 
         <!-- Pending Review -->
-        <div class="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-amber-600" data-i18n="kpi_pending_review">Pending Review</span>
-                <i data-lucide="clock" class="w-4 h-4 text-amber-500"></i>
+        <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
+            <div class="flex items-center justify-between mb-2.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-amber-600" data-i18n="kpi_pending_review">Pending Review</span>
+                <i data-lucide="clock" class="w-5 h-5 text-amber-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-pending" class="text-2xl font-black text-amber-600 tracking-tight">0</span>
-                <span class="text-[11px] font-medium text-slate-400" data-i18n="kpi_unassigned">unassigned</span>
+                <span id="stat-pending" class="text-3xl font-black text-amber-600 tracking-tight">0</span>
+                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_unassigned">unassigned</span>
             </div>
         </div>
 
         <!-- Under Maintenance / In Progress -->
-        <div class="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-sky-600" data-i18n="kpi_in_progress">In Progress</span>
-                <i data-lucide="wrench" class="w-4 h-4 text-sky-500"></i>
+        <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
+            <div class="flex items-center justify-between mb-2.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-sky-600" data-i18n="kpi_in_progress">In Progress</span>
+                <i data-lucide="wrench" class="w-5 h-5 text-sky-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-progress" class="text-2xl font-black text-sky-600 tracking-tight">0</span>
-                <span class="text-[11px] font-medium text-slate-400" data-i18n="kpi_crews_active">crews active</span>
+                <span id="stat-progress" class="text-3xl font-black text-sky-600 tracking-tight">0</span>
+                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_crews_active">crews active</span>
             </div>
         </div>
 
         <!-- Resolved -->
-        <div class="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-600" data-i18n="kpi_resolved">Resolved</span>
-                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-500"></i>
+        <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
+            <div class="flex items-center justify-between mb-2.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-emerald-600" data-i18n="kpi_resolved">Resolved</span>
+                <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-resolved" class="text-2xl font-black text-emerald-600 tracking-tight">0</span>
-                <span class="text-[11px] font-medium text-slate-400" data-i18n="kpi_repaired">repaired</span>
+                <span id="stat-resolved" class="text-3xl font-black text-emerald-600 tracking-tight">0</span>
+                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_repaired">repaired</span>
             </div>
         </div>
 
         <!-- Contributing Citizens -->
-        <div class="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-purple-600" data-i18n="kpi_app_users">App Users</span>
-                <i data-lucide="users" class="w-4 h-4 text-purple-500"></i>
+        <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
+            <div class="flex items-center justify-between mb-2.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-purple-600" data-i18n="kpi_app_users">App Users</span>
+                <i data-lucide="users" class="w-5 h-5 text-purple-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-users" class="text-2xl font-black text-purple-600 tracking-tight">0</span>
-                <span class="text-[11px] font-medium text-slate-400" data-i18n="kpi_citizens">citizens</span>
+                <span id="stat-users" class="text-3xl font-black text-purple-600 tracking-tight">0</span>
+                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_citizens">citizens</span>
+            </div>
+        </div>
+
+        <!-- Avg AI Confidence % (7th KPI Tile) -->
+        <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
+            <div class="flex items-center justify-between mb-2.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-indigo-600" data-i18n="kpi_avg_confidence">Avg AI Conf.</span>
+                <i data-lucide="cpu" class="w-5 h-5 text-indigo-500 shrink-0"></i>
+            </div>
+            <div class="flex items-baseline gap-2">
+                <span id="stat-avg-confidence" class="text-3xl font-black text-indigo-600 tracking-tight">0%</span>
+                <span class="text-xs font-medium text-slate-400">YOLO</span>
             </div>
         </div>
     </section>
 
+    <!-- Interactive GIS Road Hazard Map (Embedded in Dashboard Overview) -->
+    <section class="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-4">
+        
+        <!-- Header & Integrated Toolbar -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="map" class="w-4 h-4 text-sky-600"></i>
+                    <span data-i18n="map_title">Live GIS Road Hazard Map</span>
+                </h2>
+                <p class="text-xs text-slate-500" data-i18n="map_subtitle">Real-time GPS coordinates transmitted from mobile surveys and citizen reports</p>
+            </div>
+
+            <!-- Integrated Controls: Search + Refresh -->
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="relative flex-1 sm:w-80">
+                    <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5"></i>
+                    <input type="text" id="osm-street-search" placeholder="Search street or city (e.g. Teligati Road, Mirpur Road)..." data-i18n-placeholder="map_search_placeholder" 
+                           class="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-20 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 transition">
+                    <button type="button" onclick="searchOsmStreet()" class="absolute right-1 top-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-white transition cursor-pointer" data-i18n="map_find_btn">
+                        Find
+                    </button>
+                </div>
+
+                <button onclick="loadHazardsData()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5 border border-slate-200 shadow-2xs cursor-pointer">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                    <span data-i18n="map_refresh_btn">Refresh</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Search Status Box -->
+        <div id="osm-search-status" class="text-xs text-sky-700 bg-sky-50 px-3 py-1.5 rounded-lg border border-sky-200 hidden"></div>
+
+        <!-- Live Authority GPS Status Chip -->
+        <div id="authority-location-chip" class="hidden items-center gap-2 px-3.5 py-2 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-900 font-medium">
+            <!-- Dynamic Authority GPS & Proximity Info -->
+        </div>
+
+        <!-- The Map Canvas -->
+        <div id="hazard-map" class="border border-slate-200 rounded-lg shadow-inner"></div>
+
+        <!-- Professional Map Legend -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-slate-600 border-t border-slate-100">
+            <div class="flex flex-wrap items-center gap-4">
+                <span class="font-bold text-slate-700" data-i18n="map_legend_title">Map Legend:</span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-sky-500"></span> <span data-i18n="legend_authority">Authority Position</span></span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-rose-500"></span> <span data-i18n="legend_critical">High / Critical Defect</span></span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-orange-500"></span> <span data-i18n="legend_medium">Medium Defect</span></span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-400"></span> <span data-i18n="legend_low">Low Defect</span></span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500"></span> <span data-i18n="legend_resolved">Repaired / Resolved</span></span>
+            </div>
+            <div class="text-[11px] text-slate-400" data-i18n="map_attribution">
+                Tiles &copy; OpenStreetMap contributors
+            </div>
+        </div>
+    </section>
+    </div>
+
+    <!-- Authority Profile & Account Settings Section -->
+    <section data-auth-view="profile" class="hidden bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs space-y-6">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center font-black text-lg border border-sky-200">
+                    <?= strtoupper(substr($currentUser['name'] ?? 'A', 0, 1)) ?>
+                </div>
+                <div>
+                    <h2 class="text-lg font-bold text-slate-900" data-i18n="profile_title">My Account Profile</h2>
+                    <p class="text-xs text-slate-500" data-i18n="profile_subtitle">View and update your registered authority information</p>
+                </div>
+            </div>
+            <span class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-sky-50 text-sky-700 border border-sky-200">
+                <?= htmlspecialchars($currentUser['role'] ?? 'authority') ?>
+            </span>
+        </div>
+
+        <form id="authority-profile-form" onsubmit="submitAuthorityProfileUpdate(event)" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_name">Full Name</label>
+                <input type="text" name="name" required value="<?= htmlspecialchars($currentUser['name'] ?? '') ?>"
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_email">Email Address</label>
+                <input type="email" readonly value="<?= htmlspecialchars($currentUser['email'] ?? '') ?>"
+                       class="w-full bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_phone">Phone Number</label>
+                <input type="text" name="phone" value="<?= htmlspecialchars($currentUser['phone'] ?? '') ?>"
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_division">Division</label>
+                <input type="text" name="division" value="<?= htmlspecialchars($currentUser['division'] ?? '') ?>"
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_district">District</label>
+                <input type="text" name="district" value="<?= htmlspecialchars($currentUser['district'] ?? '') ?>"
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_upazilla">Upazilla</label>
+                <input type="text" name="upazilla" value="<?= htmlspecialchars($currentUser['upazilla'] ?? '') ?>"
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+            </div>
+            <div class="md:col-span-2">
+                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_new_password">New Password (Optional, min 6 chars)</label>
+                <input type="password" name="new_password" placeholder="Leave blank to keep current password"
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+            </div>
+            <div class="md:col-span-2 flex justify-end pt-2 border-t border-slate-100">
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm transition cursor-pointer flex items-center gap-2">
+                    <i data-lucide="save" class="w-4 h-4"></i>
+                    <span data-i18n="profile_btn_save">Save Profile Changes</span>
+                </button>
+            </div>
+        </form>
+    </section>
+
     <!-- Upazilla-wise Pothole Density Ratio & Geographic Analytics Section -->
-    <section class="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-5">
+    <section data-auth-view="analytics" class="hidden bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-5">
         
         <!-- Header & Breadcrumb / Scope Indicator -->
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -134,13 +271,13 @@ require_once __DIR__ . '/includes/header.php';
         <div class="bg-slate-50/80 border border-slate-200/90 rounded-xl p-3.5 space-y-3">
             <div class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                 <i data-lucide="filter" class="w-3.5 h-3.5 text-sky-600"></i>
-                <span data-i18n="geo_filter_title">Hierarchical Geographic Filter (Select Division &rarr; District &rarr; Upazilla):</span>
+                <span data-i18n="geo_filter_title">Division &rarr; District &rarr; Upazilla</span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                 <!-- 1. Division Selector -->
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-500 mb-1" data-i18n="geo_select_division">1. Select Division</label>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_division">1. Select Division</label>
                     <select id="geo-division-select" onchange="onDivisionChange()" 
                             class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-sky-500 transition cursor-pointer">
                         <option value="all" data-i18n="geo_all_divisions">All Divisions</option>
@@ -149,7 +286,7 @@ require_once __DIR__ . '/includes/header.php';
 
                 <!-- 2. District Selector -->
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-500 mb-1" data-i18n="geo_select_district">2. Select District</label>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_district">2. Select District</label>
                     <select id="geo-district-select" onchange="onDistrictChange()" 
                             class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-sky-500 transition cursor-pointer">
                         <option value="all" data-i18n="geo_all_districts">All Districts</option>
@@ -158,7 +295,7 @@ require_once __DIR__ . '/includes/header.php';
 
                 <!-- 3. Upazilla Selector -->
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-500 mb-1" data-i18n="geo_select_upazilla">3. Select Upazilla</label>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_upazilla">3. Select Upazilla</label>
                     <select id="geo-upazilla-select" onchange="onUpazillaChange()" 
                             class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-sky-500 transition cursor-pointer">
                         <option value="all" data-i18n="geo_all_upazillas">All Upazillas</option>
@@ -167,7 +304,7 @@ require_once __DIR__ . '/includes/header.php';
 
                 <!-- 4. Quick Upazilla Search -->
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-500 mb-1" data-i18n="geo_search_label">Quick Upazilla Search</label>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_search_label">Quick Upazilla Search</label>
                     <div class="relative">
                         <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"></i>
                         <input type="text" id="geo-upazilla-search" oninput="onUpazillaSearchInput()" placeholder="Type upazilla name..." data-i18n-placeholder="geo_search_placeholder" 
@@ -280,93 +417,85 @@ require_once __DIR__ . '/includes/header.php';
 
     </section>
 
-    <!-- Interactive GIS Road Hazard Map -->
-    <section class="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-4">
-        
-        <!-- Header & Integrated Toolbar -->
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div>
-                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <i data-lucide="map" class="w-4 h-4 text-sky-600"></i>
-                    <span data-i18n="map_title">Live GIS Road Hazard Map</span>
-                </h2>
-                <p class="text-xs text-slate-500" data-i18n="map_subtitle">Real-time GPS coordinates transmitted from mobile surveys and citizen reports</p>
+    <!-- Density Analysis Graphical Segment -->
+    <section data-auth-view="density-analysis" class="hidden bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-200">
+                    <i data-lucide="line-chart" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900" data-i18n="sidebar_density_analysis">Density Analysis</h2>
+                    <p class="text-xs text-slate-500" id="auth-da-sub">Daily pothole records vs repaired potholes across upazillas.</p>
+                </div>
             </div>
+        </div>
 
-            <!-- Integrated Controls: Search + Refresh -->
-            <div class="flex flex-wrap items-center gap-2">
-                <div class="relative flex-1 sm:w-80">
-                    <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5"></i>
-                    <input type="text" id="osm-street-search" placeholder="Search street or city (e.g. Teligati Road, Mirpur Road)..." data-i18n-placeholder="map_search_placeholder" 
-                           class="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-20 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 transition">
-                    <button type="button" onclick="searchOsmStreet()" class="absolute right-1 top-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-white transition cursor-pointer" data-i18n="map_find_btn">
-                        Find
+        <div class="bg-slate-50/80 border border-slate-200/90 rounded-xl p-3.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_division">1. Select Division</label>
+                    <select id="auth-da-div" onchange="onAuthDaDivChange()"
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+                        <option value="all" data-i18n="geo_all_divisions">All Divisions</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_district">2. Select District</label>
+                    <select id="auth-da-dist" onchange="onAuthDaDistChange()"
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+                        <option value="all" data-i18n="geo_all_districts">All Districts</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_upazilla">3. Select Upazilla</label>
+                    <select id="auth-da-upz" onchange="renderAuthDensityAnalysis()"
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+                        <option value="all" data-i18n="geo_all_upazillas">All Upazillas</option>
+                    </select>
+                </div>
+                <div class="flex items-end">
+                    <button type="button" onclick="resetAuthDaFilters()"
+                            class="w-full bg-slate-200/70 hover:bg-slate-200 text-slate-700 font-bold py-2 px-3 rounded-lg text-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
+                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                        <span data-i18n="geo_reset_filters">Reset Filters</span>
                     </button>
                 </div>
-
-                <button onclick="loadHazardsData()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5 border border-slate-200 shadow-2xs cursor-pointer">
-                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                    <span data-i18n="map_refresh_btn">Refresh</span>
-                </button>
             </div>
         </div>
 
-        <!-- Search Status Box -->
-        <div id="osm-search-status" class="text-xs text-sky-700 bg-sky-50 px-3 py-1.5 rounded-lg border border-sky-200 hidden"></div>
-
-        <!-- Live Authority GPS Status Chip -->
-        <div id="authority-location-chip" class="hidden items-center gap-2 px-3.5 py-2 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-900 font-medium">
-            <!-- Dynamic Authority GPS & Proximity Info -->
-        </div>
-
-        <!-- The Map Canvas -->
-        <div id="hazard-map" class="border border-slate-200 rounded-lg shadow-inner"></div>
-
-        <!-- Professional Map Legend -->
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-slate-600 border-t border-slate-100">
-            <div class="flex flex-wrap items-center gap-4">
-                <span class="font-bold text-slate-700" data-i18n="map_legend_title">Map Legend:</span>
-                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-sky-500"></span> <span data-i18n="legend_authority">Authority Position</span></span>
-                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-rose-500"></span> <span data-i18n="legend_critical">High / Critical Defect</span></span>
-                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-orange-500"></span> <span data-i18n="legend_medium">Medium Defect</span></span>
-                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-400"></span> <span data-i18n="legend_low">Low Defect</span></span>
-                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500"></span> <span data-i18n="legend_resolved">Repaired / Resolved</span></span>
-            </div>
-            <div class="text-[11px] text-slate-400" data-i18n="map_attribution">
-                Tiles &copy; OpenStreetMap contributors
-            </div>
-        </div>
+        <div id="auth-upazilla-density-wave"></div>
     </section>
 
     <!-- Authority Database Management Section -->
-    <section class="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-4">
+    <section data-auth-view="records" class="hidden bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-4">
         
         <!-- Section Header & Filter Controls -->
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div>
-                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <i data-lucide="database" class="w-4 h-4 text-sky-600"></i>
+                <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="database" class="w-5 h-5 text-sky-600"></i>
                     <span data-i18n="records_title">Road Hazard & Pothole Records</span>
                 </h2>
-                <span id="filter-count" class="text-xs text-slate-500 font-medium" data-i18n="records_loading">Loading records...</span>
+                <span id="filter-count" class="text-sm text-slate-500 font-medium" data-i18n="records_loading">Loading records...</span>
             </div>
 
             <!-- Filters Bar -->
             <div class="flex flex-wrap items-center gap-2">
                 <!-- Search Input -->
                 <div class="relative">
-                    <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5"></i>
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
                     <input type="text" id="search-input" placeholder="Search by ID, User, Road..." data-i18n-placeholder="search_records_placeholder" 
-                           class="bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 w-48 sm:w-56 transition">
+                           class="bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 w-52 sm:w-60 transition">
                 </div>
 
                 <!-- Citizen / User Filter -->
-                <select id="filter-user" class="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer">
+                <select id="filter-user" class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer">
                     <option value="all" data-i18n="filter_all_users">All Users</option>
                 </select>
 
                 <!-- Severity Filter -->
-                <select id="filter-severity" class="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer">
+                <select id="filter-severity" class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer">
                     <option value="all" data-i18n="filter_all_severities">All Severities</option>
                     <option value="CRITICAL" data-i18n="filter_critical">Critical</option>
                     <option value="HIGH" data-i18n="filter_high">High</option>
@@ -375,20 +504,86 @@ require_once __DIR__ . '/includes/header.php';
                 </select>
 
                 <!-- Status Filter -->
-                <select id="filter-status" class="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer">
+                <select id="filter-status" class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer">
                     <option value="all" data-i18n="filter_all_statuses">All Statuses</option>
                     <option value="reported" data-i18n="status_reported">Pending Review</option>
                     <option value="verified" data-i18n="status_verified">Verified</option>
                     <option value="assigned" data-i18n="status_assigned">Assigned</option>
                     <option value="under_repair" data-i18n="status_under_repair">Under Repair</option>
+                    <option value="repair_submitted" data-i18n="status_repair_submitted">Repair Submitted</option>
+                    <option value="verified_repaired" data-i18n="status_verified_repaired">Certified Repaired</option>
+                    <option value="rework_required" data-i18n="status_rework_required">Rework Required</option>
                     <option value="resolved" data-i18n="status_resolved">Resolved</option>
+                    <option value="rejected" data-i18n="status_rejected">Rejected / False</option>
                 </select>
 
+                <!-- Multi-Criteria Sort -->
+                <select id="sort-by" onchange="applyFilters()" class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 font-semibold focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer">
+                    <option value="priority" data-i18n="sort_priority">Sort: Priority Score</option>
+                    <option value="confirmations" data-i18n="sort_confirmations">Sort: Confirmations</option>
+                    <option value="pending" data-i18n="sort_pending">Sort: Pending Repair</option>
+                    <option value="severity" data-i18n="sort_severity">Sort: Severity</option>
+                    <option value="newest" data-i18n="sort_newest">Sort: Newest</option>
+                </select>
+
+                <!-- Reset All Filters -->
+                <button type="button" onclick="resetAllFilters()" class="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-lg text-sm font-semibold transition flex items-center gap-1.5 border border-slate-200 cursor-pointer">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <span data-i18n="btn_reset">Reset</span>
+                </button>
+
                 <!-- Export CSV Button -->
-                <button onclick="exportToCSV()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 border border-slate-200 shadow-2xs cursor-pointer">
-                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <button onclick="exportToCSV()" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-semibold transition flex items-center gap-1.5 border border-slate-200 shadow-2xs cursor-pointer">
+                    <i data-lucide="download" class="w-4 h-4"></i>
                     <span data-i18n="btn_export_csv">Export CSV</span>
                 </button>
+            </div>
+        </div>
+
+        <!-- Hierarchical Geographic Filter (Division -> District -> Upazilla + Quick Search) -->
+        <div class="bg-slate-50/80 border border-slate-200/90 rounded-xl p-3.5 space-y-3">
+            <div class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <i data-lucide="filter" class="w-3.5 h-3.5 text-sky-600"></i>
+                <span data-i18n="geo_filter_title">Division &rarr; District &rarr; Upazilla</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_division">1. Select Division</label>
+                    <select id="rec-geo-division" onchange="onRecDivisionChange()"
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 transition cursor-pointer">
+                        <option value="all" data-i18n="geo_all_divisions">All Divisions</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_district">2. Select District</label>
+                    <select id="rec-geo-district" onchange="onRecDistrictChange()"
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 transition cursor-pointer">
+                        <option value="all" data-i18n="geo_all_districts">All Districts</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_upazilla">3. Select Upazilla</label>
+                    <select id="rec-geo-upazilla" onchange="applyFilters()"
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 transition cursor-pointer">
+                        <option value="all" data-i18n="geo_all_upazillas">All Upazillas</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_search_label">Quick Upazilla Search</label>
+                    <div class="relative">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
+                        <input type="text" id="rec-geo-search" oninput="applyFilters()" placeholder="Type upazilla name..." data-i18n-placeholder="geo_search_placeholder"
+                               class="w-full bg-white border border-slate-200 rounded-lg pl-8 pr-2 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500 transition">
+                    </div>
+                </div>
+                <div class="flex items-end">
+                    <button type="button" onclick="resetRecGeoFilters()"
+                            class="w-full bg-slate-200/70 hover:bg-slate-200 text-slate-700 font-bold py-2 px-3 rounded-lg text-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
+                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                        <span data-i18n="geo_reset_filters">Reset Filters</span>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -396,19 +591,17 @@ require_once __DIR__ . '/includes/header.php';
         <div class="overflow-x-auto rounded-lg border border-slate-200">
             <table class="w-full text-left border-collapse">
                 <thead>
-                    <tr class="bg-slate-50 text-slate-600 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200">
-                        <th class="py-3 px-4" data-i18n="th_photo">Photo</th>
-                        <th class="py-3 px-4" data-i18n="th_id_date">Record ID & Date</th>
-                        <th class="py-3 px-4" data-i18n="th_contributor">Contributor</th>
-                        <th class="py-3 px-4" data-i18n="th_severity_conf">Severity & Confidence</th>
-                        <th class="py-3 px-4" data-i18n="th_location">Location & Coordinates</th>
-                        <th class="py-3 px-4" data-i18n="th_status">Lifecycle Status</th>
-                        <th class="py-3 px-4 text-right" data-i18n="th_actions">Actions</th>
+                    <tr class="bg-slate-50 text-slate-600 text-xs font-bold uppercase tracking-wider border-b border-slate-200">
+                        <th class="py-3.5 px-4" data-i18n="th_photo">Photo</th>
+                        <th class="py-3.5 px-4" data-i18n="th_id_date">Record ID & Date</th>
+                        <th class="py-3.5 px-4" data-i18n="th_location_short">Location</th>
+                        <th class="py-3.5 px-4" data-i18n="th_status">Lifecycle Status</th>
+                        <th class="py-3.5 px-4 text-right">Details</th>
                     </tr>
                 </thead>
-                <tbody id="reports-table-body" class="divide-y divide-slate-100 text-xs">
+                <tbody id="reports-table-body" class="divide-y divide-slate-100 text-sm">
                     <tr>
-                        <td colspan="7" class="text-center py-10 text-slate-400" data-i18n="table_loading_records">
+                        <td colspan="5" class="text-center py-10 text-slate-400" data-i18n="table_loading_records">
                             Loading hazard records from all app users...
                         </td>
                     </tr>
@@ -418,7 +611,7 @@ require_once __DIR__ . '/includes/header.php';
     </section>
 
     <!-- VERIFIED REPAIRED POTHOLES SEGMENT (ENGINEERING SIGN-OFF ARCHIVE) -->
-    <section id="verified-repaired-section" class="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
+    <section id="verified-repaired-section" data-auth-view="verified" class="hidden bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
         <!-- Section Header -->
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
             <div class="flex items-center gap-3">
@@ -675,11 +868,21 @@ require_once __DIR__ . '/includes/header.php';
                                 class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500">
                     </div>
 
-                    <!-- Scheduled Date -->
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1" data-i18n="modal_form_date">Scheduled Repair Date</label>
-                        <input type="date" id="form-scheduled-date" name="scheduled_repair_date"
-                                class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500">
+                    <!-- Scheduled Date & Priority -->
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1" data-i18n="modal_form_date">Scheduled Repair Date</label>
+                            <input type="date" id="form-scheduled-date" name="scheduled_repair_date"
+                                    class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Dispatch Priority</label>
+                            <select id="form-priority-level" name="priority_level" class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+                                <option value="Urgent">🔴 Urgent</option>
+                                <option value="Normal" selected>🟡 Normal</option>
+                                <option value="Low">🔵 Low</option>
+                            </select>
+                        </div>
                     </div>
 
                     <!-- Inspection & Maintenance Notes -->
@@ -694,6 +897,16 @@ require_once __DIR__ . '/includes/header.php';
                         <label class="block text-xs font-semibold text-slate-700 mb-1" data-i18n="modal_form_proof">Upload Repair Proof Photo (Optional)</label>
                         <input type="file" name="repair_image" accept="image/*"
                                class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 cursor-pointer">
+                    </div>
+
+                    <!-- Engineer Quick Controls -->
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                        <button type="button" onclick="saveEngineerNotesOnly()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition cursor-pointer">
+                            Save Inspection Notes
+                        </button>
+                        <button type="button" onclick="markFalseDetection()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer">
+                            Mark False Detection
+                        </button>
                     </div>
 
                     <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
@@ -792,6 +1005,7 @@ require_once __DIR__ . '/includes/header.php';
 </div>
 
 <script src="assets/js/map.js?v=<?= time() ?>"></script>
+<script src="assets/js/density_chart.js?v=<?= time() ?>"></script>
 <script src="assets/js/app.js?v=<?= time() ?>"></script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
@@ -869,15 +1083,29 @@ require_once __DIR__ . '/includes/header.php';
                 <strong id="rpm-location" class="text-slate-900 block truncate">Upazilla, District</strong>
                 <span id="rpm-severity" class="inline-block mt-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700">HIGH</span>
             </div>
+            <div class="sm:col-span-3 pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Materials Used</span>
+                    <span id="rpm-materials" class="text-slate-700 font-medium">--</span>
+                </div>
+                <div>
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Repair Cost (BDT)</span>
+                    <span id="rpm-cost" class="text-emerald-700 font-bold">৳ 0</span>
+                </div>
+                <div>
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Crew Notes</span>
+                    <span id="rpm-crew-notes" class="text-slate-600">--</span>
+                </div>
+            </div>
         </div>
 
         <!-- Optional Authority Verification Notes -->
         <div>
             <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1" id="rpm-lbl-notes">
-                Engineering Sign-off Notes (Optional)
+                Engineering Sign-off / Rework Remarks
             </label>
             <input type="text" id="rpm-verify-notes"
-                   placeholder="e.g. Field inspection confirmed. Compaction verified with smooth surface finish."
+                   placeholder="Enter certification notes or rework feedback if rejecting..."
                    class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-emerald-500">
         </div>
 
@@ -887,9 +1115,14 @@ require_once __DIR__ . '/includes/header.php';
                 <i data-lucide="map" class="w-3.5 h-3.5"></i>
                 <span id="rpm-btn-map">View on GIS Map</span>
             </button>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" onclick="closeRepairedPhotoModal()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-800 transition cursor-pointer" id="rpm-btn-cancel">
                     Cancel
+                </button>
+                <button type="button" onclick="requestReworkFromModal()"
+                        class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition flex items-center gap-1.5 cursor-pointer">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <span>Reject &amp; Request Rework</span>
                 </button>
                 <button type="button" onclick="confirmFinalVerification()" id="rpm-btn-verify"
                         class="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-md flex items-center gap-1.5 cursor-pointer">

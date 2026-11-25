@@ -14,6 +14,8 @@ function onLanguageChanged(lang) {
     applyVerifiedSegmentLanguage(lang);
     renderVerifiedPotholesTable();
     loadUpazillaAnalytics();
+    if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
+    if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
     if (currentOpenReportId) {
         openInspectionModal(currentOpenReportId);
     }
@@ -68,6 +70,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initSupabaseRealtime();
     updateAllGeoDropdowns();
     loadUpazillaAnalytics();
+    if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
+    if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
 
     // Search input listener
     const searchInput = document.getElementById('search-input');
@@ -117,10 +121,30 @@ async function loadHazardsData() {
             window.latestStatsData = data.stats;
             updateStatsUI(data.stats);
             populateUserFilter(allReports);
+            populateRecordsUpazillaFilter(allReports);
             populateVerifiedUpazillaFilter(allReports);
             applyFilters();
             renderVerifiedPotholesTable();
             loadUpazillaAnalytics();
+    if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
+    if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
+
+            // Handle deep-link to GIS Map & focus report (?view=map&focus=ID)
+            const urlParams = new URLSearchParams(window.location.search);
+            const targetView = urlParams.get('view');
+            const focusId = urlParams.get('focus');
+            if (targetView === 'map' && !window._deepLinkHandled) {
+                window._deepLinkHandled = true;
+                if (typeof switchAuthorityView === 'function') {
+                    switchAuthorityView('map');
+                }
+                if (focusId && typeof flyToReport === 'function') {
+                    setTimeout(() => flyToReport(focusId), 250);
+                }
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState({}, document.title, window.location.pathname);
+                }
+            }
         } else {
             console.error('Failed to load hazards:', data.error);
         }
@@ -172,6 +196,122 @@ function updateStatsUI(stats) {
     if (usersEl) {
         usersEl.textContent = formatNumber(stats.total_users ?? 1);
     }
+
+    const avgConfEl = document.getElementById('stat-avg-confidence');
+    if (avgConfEl) {
+        avgConfEl.textContent = `${stats.avg_confidence ?? 0}%`;
+    }
+}
+
+function resetAllFilters() {
+    currentFilter = { search: '', severity: 'all', status: 'all', user: 'all' };
+    const sInput = document.getElementById('search-input');
+    const uSel = document.getElementById('filter-user');
+    const sevSel = document.getElementById('filter-severity');
+    const stSel = document.getElementById('filter-status');
+    const sortSel = document.getElementById('sort-by');
+    const upzSel = document.getElementById('filter-upazilla');
+    if (sInput) sInput.value = '';
+    if (uSel) uSel.value = 'all';
+    if (sevSel) sevSel.value = 'all';
+    if (stSel) stSel.value = 'all';
+    if (sortSel) sortSel.value = 'priority';
+    if (upzSel) upzSel.value = 'all';
+    applyFilters();
+}
+
+function populateRecordsUpazillaFilter(reports) {
+    const divSel = document.getElementById('rec-geo-division');
+    if (!divSel) return;
+    const prevDiv = divSel.value || 'all';
+    const divisions = Object.keys(geoHierarchy || {}).filter(k => Object.keys(geoHierarchy[k] || {}).length > 0);
+    // Fallback from reports if geoHierarchy not yet fetched
+    if (divisions.length === 0) {
+        (reports || []).forEach(r => {
+            const d = (r.division || '').trim();
+            const dist = (r.district || '').trim();
+            const upz = (r.upazilla || '').trim();
+            if (d) {
+                geoHierarchy[d] = geoHierarchy[d] || {};
+                if (dist) {
+                    geoHierarchy[d][dist] = geoHierarchy[d][dist] || [];
+                    if (upz && !geoHierarchy[d][dist].includes(upz)) geoHierarchy[d][dist].push(upz);
+                }
+            }
+        });
+    }
+    divSel.innerHTML = `<option value="all">${t('geo_all_divisions')}</option>`;
+    Object.keys(geoHierarchy || {}).sort().forEach(d => {
+        if (Object.keys(geoHierarchy[d] || {}).length === 0) return;
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(d) : d;
+        if (d === prevDiv) opt.selected = true;
+        divSel.appendChild(opt);
+    });
+    onRecDivisionChange(false);
+}
+
+function onRecDivisionChange(shouldFilter = true) {
+    const divVal = document.getElementById('rec-geo-division')?.value || 'all';
+    const distSel = document.getElementById('rec-geo-district');
+    if (!distSel) return;
+    const prevDist = distSel.value || 'all';
+    distSel.innerHTML = `<option value="all">${t('geo_all_districts')}</option>`;
+
+    const districts = new Set();
+    if (divVal === 'all') {
+        Object.values(geoHierarchy || {}).forEach(dMap => Object.keys(dMap || {}).forEach(dist => districts.add(dist)));
+    } else if (geoHierarchy[divVal]) {
+        Object.keys(geoHierarchy[divVal]).forEach(dist => districts.add(dist));
+    }
+    Array.from(districts).sort().forEach(dist => {
+        const opt = document.createElement('option');
+        opt.value = dist;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(dist) : dist;
+        if (dist === prevDist) opt.selected = true;
+        distSel.appendChild(opt);
+    });
+    onRecDistrictChange(shouldFilter);
+}
+
+function onRecDistrictChange(shouldFilter = true) {
+    const divVal = document.getElementById('rec-geo-division')?.value || 'all';
+    const distVal = document.getElementById('rec-geo-district')?.value || 'all';
+    const upzSel = document.getElementById('rec-geo-upazilla');
+    if (!upzSel) return;
+    const prevUpz = upzSel.value || 'all';
+    upzSel.innerHTML = `<option value="all">${t('geo_all_upazillas')}</option>`;
+
+    const upazillas = new Set();
+    const divKeys = divVal === 'all' ? Object.keys(geoHierarchy || {}) : [divVal];
+    divKeys.forEach(d => {
+        const dMap = geoHierarchy[d] || {};
+        const distKeys = distVal === 'all' ? Object.keys(dMap) : [distVal];
+        distKeys.forEach(dist => {
+            (dMap[dist] || []).forEach(u => upazillas.add(u));
+        });
+    });
+    Array.from(upazillas).sort().forEach(u => {
+        const opt = document.createElement('option');
+        opt.value = u;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(u) : u;
+        if (u === prevUpz) opt.selected = true;
+        upzSel.appendChild(opt);
+    });
+    if (shouldFilter) applyFilters();
+}
+
+function resetRecGeoFilters() {
+    const d = document.getElementById('rec-geo-division');
+    const dist = document.getElementById('rec-geo-district');
+    const u = document.getElementById('rec-geo-upazilla');
+    const s = document.getElementById('rec-geo-search');
+    if (d) d.value = 'all';
+    if (dist) dist.value = 'all';
+    if (u) u.value = 'all';
+    if (s) s.value = '';
+    onRecDivisionChange(true);
 }
 
 // Filter and render
@@ -181,9 +321,19 @@ function applyFilters() {
         if (currentFilter.user !== 'all' && (r.user_id || 'anonymous') !== currentFilter.user) {
             return false;
         }
-        // Status filter
-        if (currentFilter.status !== 'all' && r.status !== currentFilter.status) {
-            return false;
+        // Status filter (exact state matching per lifecycle stage)
+        if (currentFilter.status !== 'all') {
+            const st = (r.status || '').toLowerCase();
+            const f = currentFilter.status.toLowerCase();
+            if (f === 'reported') {
+                if (!['reported', 'detected', 'pending'].includes(st)) return false;
+            } else if (f === 'under_repair') {
+                if (!['under_repair', 'in_progress'].includes(st)) return false;
+            } else if (f === 'resolved') {
+                if (!['resolved', 'repair_submitted'].includes(st)) return false;
+            } else if (st !== f) {
+                return false;
+            }
         }
         // Severity filter
         if (currentFilter.severity !== 'all' && r.severity.toUpperCase() !== currentFilter.severity.toUpperCase()) {
@@ -214,7 +364,40 @@ function applyFilters() {
         if (currentGeoFilters.upazilla !== 'all' && (r.upazilla || '').toLowerCase() !== currentGeoFilters.upazilla.toLowerCase()) {
             return false;
         }
+        // Records bar Hierarchical Geographic filters
+        const recDiv = document.getElementById('rec-geo-division')?.value || 'all';
+        const recDist = document.getElementById('rec-geo-district')?.value || 'all';
+        const recUpz = document.getElementById('rec-geo-upazilla')?.value || 'all';
+        const recSearch = (document.getElementById('rec-geo-search')?.value || '').trim().toLowerCase();
+        if (recDiv !== 'all' && (r.division || '').trim().toLowerCase() !== recDiv.toLowerCase()) return false;
+        if (recDist !== 'all' && (r.district || '').trim().toLowerCase() !== recDist.toLowerCase()) return false;
+        if (recUpz !== 'all' && (r.upazilla || '').trim().toLowerCase() !== recUpz.toLowerCase()) return false;
+        if (recSearch && !(r.upazilla || '').toLowerCase().includes(recSearch) && !(r.district || '').toLowerCase().includes(recSearch)) return false;
         return true;
+    });
+
+    // Multi-criteria sorting
+    const sortBy = document.getElementById('sort-by')?.value || 'priority';
+    const sevWeight = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+    filtered.sort((a, b) => {
+        if (sortBy === 'priority') {
+            const pA = parseFloat(a.priority_score || 0);
+            const pB = parseFloat(b.priority_score || 0);
+            if (pB !== pA) return pB - pA;
+            return (sevWeight[(b.severity || '').toUpperCase()] || 0) - (sevWeight[(a.severity || '').toUpperCase()] || 0);
+        }
+        if (sortBy === 'confirmations') {
+            return (parseInt(b.verification_count || 0, 10)) - (parseInt(a.verification_count || 0, 10));
+        }
+        if (sortBy === 'pending') {
+            const isPendA = ['reported', 'detected', 'pending'].includes((a.status || '').toLowerCase()) ? 1 : 0;
+            const isPendB = ['reported', 'detected', 'pending'].includes((b.status || '').toLowerCase()) ? 1 : 0;
+            return isPendB - isPendA;
+        }
+        if (sortBy === 'severity') {
+            return (sevWeight[(b.severity || '').toUpperCase()] || 0) - (sevWeight[(a.severity || '').toUpperCase()] || 0);
+        }
+        return new Date(b.reported_at || b.created_at || 0) - new Date(a.reported_at || a.created_at || 0);
     });
 
     renderTable(filtered);
@@ -228,12 +411,12 @@ function renderTable(reports) {
     if (!tbody) return;
 
     // RULE: Active table displays active/in-progress defects only. Verified records are moved to "Verified Repaired Potholes" segment!
-    const activeReports = (reports || []).filter(r => (r.status || '').toLowerCase() !== 'verified');
+    const activeReports = (reports || []).filter(r => !['verified', 'verified_repaired'].includes((r.status || '').toLowerCase()));
 
     if (activeReports.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="7" class="text-center py-12 text-slate-500">
+                <td colspan="5" class="text-center py-12 text-slate-500">
                     <div class="flex flex-col items-center justify-center gap-2">
                         <i data-lucide="inbox" class="w-8 h-8 text-slate-600"></i>
                         <span>${t('table_empty_records')}</span>
@@ -275,96 +458,59 @@ function renderTable(reports) {
                 </td>
 
                 <!-- ID & Timestamp -->
-                <td class="py-3 px-4">
-                    <div class="font-bold text-slate-900 text-xs hover:text-sky-700 cursor-pointer flex items-center gap-1.5" onclick="openInspectionModal('${r.id}')">
+                <td class="py-3.5 px-4">
+                    <div class="font-bold text-slate-900 text-sm hover:text-sky-700 cursor-pointer flex items-center gap-1.5" onclick="openInspectionModal('${r.id}')">
                         <span>${r.id}</span>
                     </div>
-                    <div class="text-[11px] text-slate-500 mt-0.5">
+                    <div class="text-xs text-slate-500 mt-0.5">
                         ${formatAppDate(r.reported_at)}
                     </div>
                 </td>
 
-                <!-- Citizen / User Scanner (Multi-User Visibility) -->
-                <td class="py-3 px-4">
-                    <div class="flex items-center gap-2.5">
-                        <div class="w-8 h-8 rounded-full ${avatarBg} flex items-center justify-center text-[10px] font-black text-white shrink-0 shadow-2xs">
-                            ${initials}
-                        </div>
-                        <div class="min-w-0">
-                            <div class="font-bold text-slate-900 text-xs truncate max-w-[180px]" title="${uName}">
-                                ${uName}
-                            </div>
-                            <div class="text-[10px] text-sky-700 font-mono flex items-center gap-1 mt-0.5">
-                                <span>${uId}</span>
-                            </div>
-                        </div>
-                    </div>
-                </td>
-
-                <!-- Severity & Confidence -->
-                <td class="py-3 px-4">
-                    <span class="inline-block px-2.5 py-0.5 rounded text-xs font-bold uppercase tracking-wider ${sevClass}">
-                        ${sevText}
-                    </span>
-                    <div class="text-xs text-slate-600 mt-1 flex items-center gap-1">
-                        <span class="font-bold text-slate-900">${formatNumber(confPct)}%</span>
-                        <span class="text-slate-400">${t('conf_suffix')}</span>
-                    </div>
-                </td>
-
-                <!-- Location & GPS -->
-                <td class="py-3 px-4">
-                    <div class="flex items-center gap-1.5 mb-1">
-                        <span onclick="flyToReport('${r.id}')" 
-                              title="${currentAppLang === 'bn' ? 'ম্যাপে সরাসরি এই অবস্থানটি দেখুন' : 'Click to view on live map'}"
-                              class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition cursor-pointer whitespace-nowrap">
-                            <i data-lucide="map-pin" class="w-3 h-3 text-sky-600"></i>
-                            <span>${upazillaText}, ${districtText}</span>
-                        </span>
-                    </div>
-                    <div class="text-xs font-medium text-slate-800 truncate max-w-[200px]" title="${r.road_name || ''}">
-                        ${(!r.road_name || r.road_name === 'Location unavailable') 
-                            ? (currentAppLang === 'bn' ? `${upazillaText} সড়ক সেগমেন্ট` : `${r.upazilla || 'Survey'} Route Segment`) 
-                            : r.road_name}
-                    </div>
-                    <div class="text-[11px] text-slate-500 flex items-center gap-2 mt-1">
-                        <span class="font-mono text-sky-700 font-medium">${lat}, ${lng}</span>
-                        <button onclick="flyToReport('${r.id}')" title="${currentAppLang === 'bn' ? 'ম্যাপে দেখুন' : 'Locate on GIS Map'}" class="text-sky-600 hover:text-sky-800 transition cursor-pointer">
-                            <i data-lucide="map-pin" class="w-3.5 h-3.5 inline"></i>
-                        </button>
-                    </div>
+                <!-- Location (Upazilla Name Only) -->
+                <td class="py-3.5 px-4">
+                    <button type="button" onclick="flyToReport('${r.id}')"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition cursor-pointer whitespace-nowrap">
+                        <i data-lucide="map-pin" class="w-3.5 h-3.5 text-sky-600"></i>
+                        <span>${upazillaText}</span>
+                    </button>
                 </td>
 
                 <!-- Status Selector -->
-                <td class="py-3 px-4">
+                <td class="py-3.5 px-4">
                     <div class="flex flex-col gap-1">
-                        <select onchange="updateReportStatus('${r.id}', this.value)" class="bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium px-2.5 py-1.5 text-slate-800 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer shadow-2xs">
-                            <option value="reported" ${r.status === 'reported' ? 'selected' : ''}>⏳ ${t('status_reported')}</option>
-                            <option value="assigned" ${r.status === 'assigned' ? 'selected' : ''}>👷 ${t('status_assigned')}</option>
-                            <option value="under_repair" ${r.status === 'under_repair' || r.status === 'in_progress' ? 'selected' : ''}>🔧 ${t('status_under_repair')}</option>
-                            <option value="resolved" ${r.status === 'resolved' ? 'selected' : ''}>✅ ${t('status_resolved')}</option>
-                            <option value="verified" ${r.status === 'verified' ? 'selected' : ''}>🌟 ${t('status_verified')}</option>
+                        <select onchange="updateReportStatus('${r.id}', this.value)" class="bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium px-3 py-2 text-slate-800 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer shadow-2xs w-fit">
+                            <option value="reported" ${r.status === 'reported' ? 'selected' : ''}>${t('status_reported')}</option>
+                            <option value="assigned" ${r.status === 'assigned' ? 'selected' : ''}>${t('status_assigned')}</option>
+                            <option value="under_repair" ${r.status === 'under_repair' || r.status === 'in_progress' ? 'selected' : ''}>${t('status_under_repair')}</option>
+                            <option value="resolved" ${r.status === 'resolved' ? 'selected' : ''}>${t('status_resolved')}</option>
+                            <option value="verified" ${r.status === 'verified' ? 'selected' : ''}>${t('status_verified')}</option>
                         </select>
-                        ${r.assigned_crew ? `<div class="text-[10px] text-slate-500 mt-0.5 truncate max-w-[160px]" title="${r.assigned_crew}">${t('crew_label')} ${r.assigned_crew}</div>` : ''}
+                        ${r.assigned_crew ? `<div class="text-xs text-slate-500 mt-0.5 truncate max-w-[200px]" title="${r.assigned_crew}">${t('crew_label')} ${r.assigned_crew}</div>` : ''}
                         ${(r.status === 'resolved' || r.repair_image_url) ? `
                             <button type="button" onclick="openRepairedPhotoInspectionModal('${r.id}')"
-                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold shadow-2xs cursor-pointer transition w-fit mt-1">
-                                <i data-lucide="image" class="w-3 h-3 text-emerald-600"></i>
+                                    class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold shadow-2xs cursor-pointer transition w-fit mt-1">
+                                <i data-lucide="image" class="w-3.5 h-3.5 text-emerald-600"></i>
                                 <span>${currentAppLang === 'bn' ? 'মেরামতের ছবি দেখুন' : 'View Repaired Photo'}</span>
                             </button>
                         ` : ''}
                     </div>
                 </td>
 
-                <!-- Actions -->
-                <td class="py-3 px-4 text-right">
-                    <div class="flex items-center justify-end gap-1.5">
-                        <button onclick="openInspectionModal('${r.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition flex items-center gap-1 border border-slate-200 cursor-pointer">
-                            <i data-lucide="eye" class="w-3.5 h-3.5 text-slate-500"></i>
-                            <span>${t('btn_inspect')}</span>
+                <!-- Details (GIS Map Pin + Details Page + Delete) -->
+                <td class="py-3.5 px-4 text-right">
+                    <div class="flex items-center justify-end gap-2">
+                        <button type="button" onclick="flyToReport('${r.id}')" title="${currentAppLang === 'bn' ? 'ম্যাপে দেখুন' : 'Locate on GIS Map'}"
+                                class="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center transition cursor-pointer">
+                            <i data-lucide="map" class="w-4 h-4"></i>
                         </button>
-                        <button onclick="deleteReport('${r.id}')" class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg text-xs transition border border-rose-200 cursor-pointer" title="Delete record">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <button type="button" onclick="openInspectionModal('${r.id}')"
+                                class="px-4 py-2 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-full text-sm font-bold transition inline-flex items-center gap-1.5 border border-slate-200 shadow-2xs cursor-pointer">
+                            <i data-lucide="eye" class="w-4 h-4 text-slate-500"></i>
+                            <span>${currentAppLang === 'bn' ? 'বিস্তারিত' : 'Details'}</span>
+                        </button>
+                        <button type="button" onclick="deleteReport('${r.id}')" class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl text-xs transition border border-rose-200 cursor-pointer" title="Delete record">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
                         </button>
                     </div>
                 </td>
@@ -487,6 +633,9 @@ async function deleteReport(reportId) {
 
 // Open detailed inspection modal (Matching Android App Interface!)
 function openInspectionModal(reportId) {
+    if (!reportId) return;
+    window.location.href = `inspect.php?id=${encodeURIComponent(reportId)}`;
+    return;
     currentOpenReportId = reportId;
     const report = allReports.find(x => x.id === reportId);
     if (!report) return;
@@ -511,11 +660,16 @@ function openInspectionModal(reportId) {
     const overlay = document.getElementById('modal-boxes-overlay');
     if (overlay) {
         overlay.innerHTML = '';
-        const items = report.hazards_breakdown || [];
+        const items = report.hazards_breakdown || report.detections || [];
         if (Array.isArray(items)) {
             items.forEach((item) => {
-                if (item.box && Array.isArray(item.box) && item.box.length === 4) {
-                    const [ymin, xmin, ymax, xmax] = item.box;
+                let box = item.box;
+                if (!box && item.rect) {
+                    const r = item.rect;
+                    box = [r.top, r.left, r.top + r.height, r.left + r.width];
+                }
+                if (box && Array.isArray(box) && box.length === 4) {
+                    const [ymin, xmin, ymax, xmax] = box;
                     const topPct = (ymin * 100).toFixed(2);
                     const leftPct = (xmin * 100).toFixed(2);
                     const widthPct = ((xmax - xmin) * 100).toFixed(2);
@@ -528,9 +682,11 @@ function openInspectionModal(reportId) {
                     boxDiv.style.width = `${widthPct}%`;
                     boxDiv.style.height = `${heightPct}%`;
 
+                    const confVal = item.confidence <= 1 ? Math.round(item.confidence * 100) : (item.confidence || '');
+                    const depthStr = item.depthCm ? ` • Depth ${Number(item.depthCm).toFixed(1)} cm` : '';
                     const labelSpan = document.createElement('span');
                     labelSpan.className = 'absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-rose-600 text-white font-mono text-[9px] font-bold shadow-xs whitespace-nowrap';
-                    labelSpan.textContent = `${item.type || 'Pothole'} ${item.confidence || ''}%`;
+                    labelSpan.textContent = `${item.type || item.label || 'Pothole'} ${confVal}%${depthStr}`;
 
                     boxDiv.appendChild(labelSpan);
                     overlay.appendChild(boxDiv);
@@ -713,7 +869,7 @@ function formatDate(dt) {
 
 function showToast(msg) {
     const toast = document.createElement('div');
-    toast.className = 'fixed bottom-5 right-5 z-50 bg-indigo-600 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2 animate-bounce';
+    toast.className = 'fixed bottom-5 left-1/2 -translate-x-1/2 z-[1200] bg-indigo-600 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl flex items-center justify-center gap-2 text-center animate-bounce';
     toast.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i> <span>${msg}</span>`;
     document.body.appendChild(toast);
     lucide.createIcons();
@@ -760,16 +916,18 @@ function initSupabaseRealtime() {
 // UPAZILLA-WISE POTHOLE DENSITY RATIO & GEOGRAPHIC ANALYTICS SYSTEM
 // =========================================================================
 
-let geoHierarchy = {
-    'Khulna': {},
-    'Dhaka': {},
-    'Chattogram': {},
-    'Rajshahi': {},
-    'Barishal': {},
-    'Sylhet': {},
-    'Rangpur': {},
-    'Mymensingh': {}
-};
+let geoHierarchy = (window.DEFAULT_BD_GEO_HIERARCHY && Object.keys(window.DEFAULT_BD_GEO_HIERARCHY).length > 0)
+    ? window.DEFAULT_BD_GEO_HIERARCHY
+    : {
+        'Khulna': {},
+        'Dhaka': {},
+        'Chattogram': {},
+        'Rajshahi': {},
+        'Barishal': {},
+        'Sylhet': {},
+        'Rangpur': {},
+        'Mymensingh': {}
+    };
 let currentGeoFilters = {
     division: 'all',
     district: 'all',
@@ -974,6 +1132,8 @@ function onDivisionChange() {
 
     applyFilters();
     loadUpazillaAnalytics();
+    if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
+    if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
 }
 
 /**
@@ -988,6 +1148,8 @@ function onDistrictChange() {
 
     applyFilters();
     loadUpazillaAnalytics();
+    if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
+    if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
 }
 
 /**
@@ -999,6 +1161,8 @@ function onUpazillaChange() {
 
     applyFilters();
     loadUpazillaAnalytics();
+    if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
+    if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
 }
 
 /**
@@ -1010,6 +1174,8 @@ function onUpazillaSearchInput() {
     upazillaSearchTimeout = setTimeout(() => {
         currentGeoFilters.search = searchVal;
         loadUpazillaAnalytics();
+    if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
+    if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
     }, 250);
 }
 
@@ -1036,6 +1202,8 @@ function resetGeoFilters() {
 
     applyFilters();
     loadUpazillaAnalytics();
+    if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
+    if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
     if (typeof showToast === 'function') {
         showToast('✓ Geographic filters reset to all Bangladesh.');
     }
@@ -1298,6 +1466,9 @@ function filterTableToParticular() {
  * Fly map to an Upazilla and scroll smoothly to map
  */
 function focusUpazilla(lat, lng, upazillaName) {
+    if (typeof switchAuthorityView === 'function') {
+        switchAuthorityView('map');
+    }
     if (typeof flyToUpazillaLocation === 'function') {
         flyToUpazillaLocation(lat, lng, upazillaName);
     } else if (hazardMap && lat && lng) {
@@ -1311,6 +1482,9 @@ function focusUpazilla(lat, lng, upazillaName) {
  * Filter data table to an upazilla and scroll to table
  */
 function filterTableToUpazilla(upazillaName) {
+    if (typeof switchAuthorityView === 'function') {
+        switchAuthorityView('records', 'all');
+    }
     const searchInput = document.getElementById('search-input');
     if (searchInput) {
         searchInput.value = upazillaName;
@@ -1487,9 +1661,9 @@ async function handleAuthorityLogout() {
     if (!confirm(currentAppLang === 'bn' ? 'আপনি কি লগআউট করতে চান?' : 'Are you sure you want to log out?')) return;
     try {
         await fetch('api/auth.php?action=logout');
-        window.location.href = 'login.php';
+        window.location.href = 'login.php?view=signin';
     } catch (e) {
-        window.location.href = 'login.php';
+        window.location.href = 'login.php?view=signin';
     }
 }
 
@@ -1543,8 +1717,8 @@ function renderVerifiedPotholesTable() {
     const currentAuthId = (window.CURRENT_AUTHORITY_USER && window.CURRENT_AUTHORITY_USER.id) ? window.CURRENT_AUTHORITY_USER.id : 'auth_admin';
     const currentAuthName = (window.CURRENT_AUTHORITY_USER && window.CURRENT_AUTHORITY_USER.name) ? window.CURRENT_AUTHORITY_USER.name.toLowerCase() : '';
 
-    // All verified reports
-    const verifiedAll = (allReports || []).filter(r => (r.status || '').toLowerCase() === 'verified');
+    // All verified reports (supports both 'verified' and 'verified_repaired')
+    const verifiedAll = (allReports || []).filter(r => ['verified', 'verified_repaired'].includes((r.status || '').toLowerCase()));
 
     // Categorize: Verified by Me vs Verified by Others
     const myVerified = verifiedAll.filter(r => {
@@ -1707,8 +1881,11 @@ function renderVerifiedPotholesTable() {
     if (window.lucide) lucide.createIcons();
 }
 
-// Open Repaired Photo Inspection Modal
+// Open Repaired Photo Verification Page
 function openRepairedPhotoInspectionModal(reportId) {
+    if (!reportId) return;
+    window.location.href = `verify_repair.php?id=${encodeURIComponent(reportId)}`;
+    return;
     const report = (allReports || []).find(r => r.id === reportId);
     if (!report) return;
 
@@ -1803,6 +1980,38 @@ function flyToReportFromModal() {
     }
 }
 
+async function saveEngineerNotesOnly() {
+    const reportId = document.getElementById('form-report-id')?.value;
+    const notes = document.getElementById('form-notes')?.value?.trim() || '';
+    if (!reportId) return;
+    const fd = new FormData();
+    fd.append('action', 'save_notes');
+    fd.append('report_id', reportId);
+    fd.append('engineer_notes', notes);
+    fd.append('repair_notes', notes);
+    const resp = await fetch('api/update_status.php', { method: 'POST', body: fd });
+    const res = await resp.json();
+    if (res.success) {
+        showToast('✓ Inspection notes saved');
+        loadHazardsData();
+    }
+}
+
+async function markFalseDetection() {
+    const reportId = document.getElementById('form-report-id')?.value;
+    if (!reportId || !confirm('Mark this detection as a False Detection (rejected)?')) return;
+    const fd = new FormData();
+    fd.append('action', 'false_detection');
+    fd.append('report_id', reportId);
+    const resp = await fetch('api/update_status.php', { method: 'POST', body: fd });
+    const res = await resp.json();
+    if (res.success) {
+        showToast('Marked as False Detection (Rejected)');
+        closeInspectionModal();
+        loadHazardsData();
+    }
+}
+
 async function confirmFinalVerification() {
     const repIdEl = document.getElementById('rpm-report-id');
     const reportId = repIdEl ? repIdEl.value : '';
@@ -1810,6 +2019,179 @@ async function confirmFinalVerification() {
 
     const notesEl = document.getElementById('rpm-verify-notes');
     const notes = notesEl ? notesEl.value.trim() : '';
+    const fd = new FormData();
+    fd.append('action', 'certify_repair');
+    fd.append('report_id', reportId);
+    fd.append('verified_notes', notes);
+    const resp = await fetch('api/update_status.php', { method: 'POST', body: fd });
+    const res = await resp.json();
     closeRepairedPhotoModal();
-    await updateReportStatus(reportId, 'verified', notes);
+    if (res.success) {
+        showToast('✅ Repair certified & closed');
+        loadHazardsData();
+    }
+}
+
+async function requestReworkFromModal() {
+    const repIdEl = document.getElementById('rpm-report-id');
+    const reportId = repIdEl ? repIdEl.value : '';
+    if (!reportId) return;
+    const remarks = document.getElementById('rpm-verify-notes')?.value?.trim() || 'Rework requested by authority engineer';
+    const fd = new FormData();
+    fd.append('action', 'request_rework');
+    fd.append('report_id', reportId);
+    fd.append('rework_remarks', remarks);
+    const resp = await fetch('api/update_status.php', { method: 'POST', body: fd });
+    const res = await resp.json();
+    closeRepairedPhotoModal();
+    if (res.success) {
+        showToast('⚠️ Rework requested & crew notified');
+        loadHazardsData();
+    }
+}
+
+
+async function upvoteHazard(reportId, action) {
+    const fd = new FormData();
+    fd.append('action', action);
+    fd.append('report_id', reportId);
+    try {
+        const resp = await fetch('api/update_status.php', { method: 'POST', body: fd });
+        const res = await resp.json();
+        if (res.success) {
+            showToast(action === 'upvote_confirmation' ? '👍 Confirmation vote recorded' : '🔧 Repair vote recorded');
+            loadHazardsData();
+        }
+    } catch (e) {
+        console.error('Upvote error:', e);
+    }
+}
+
+async function submitAuthorityProfileUpdate(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    fd.append('action', 'update_profile');
+    try {
+        const resp = await fetch('api/auth.php', { method: 'POST', body: fd });
+        const res = await resp.json();
+        if (res.success) {
+            showToast('✓ Profile updated successfully');
+            setTimeout(() => window.location.reload(), 800);
+        } else {
+            alert(res.error || 'Could not update profile');
+        }
+    } catch (err) {
+        console.error('Profile update error:', err);
+    }
+}
+
+/* ==========================================================================
+   AUTHORITY DENSITY ANALYSIS SEGMENT (Standalone Graphical View)
+   ========================================================================== */
+function populateAuthDensityAnalysisFilters() {
+    const hierarchy = (typeof geoHierarchy !== 'undefined' && geoHierarchy) ? geoHierarchy : (window.DEFAULT_BD_GEO_HIERARCHY || {});
+    const divSel = document.getElementById('auth-da-div');
+    if (!divSel) return;
+    const prevDiv = divSel.value || 'all';
+    const allDivLbl = typeof t === 'function' ? t('geo_all_divisions') : 'All Divisions';
+    divSel.innerHTML = `<option value="all">${allDivLbl}</option>`;
+    Object.keys(hierarchy).sort().forEach((d) => {
+        if (Object.keys(hierarchy[d] || {}).length === 0) return;
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(d) : d;
+        if (d === prevDiv) opt.selected = true;
+        divSel.appendChild(opt);
+    });
+    onAuthDaDivChange(false);
+}
+
+function onAuthDaDivChange(shouldRender = true) {
+    const hierarchy = (typeof geoHierarchy !== 'undefined' && geoHierarchy) ? geoHierarchy : (window.DEFAULT_BD_GEO_HIERARCHY || {});
+    const divVal = document.getElementById('auth-da-div')?.value || 'all';
+    const distSel = document.getElementById('auth-da-dist');
+    if (!distSel) return;
+    const prevDist = distSel.value || 'all';
+    const allDistLbl = typeof t === 'function' ? t('geo_all_districts') : 'All Districts';
+    distSel.innerHTML = `<option value="all">${allDistLbl}</option>`;
+
+    const districts = new Set();
+    if (divVal === 'all') {
+        Object.values(hierarchy).forEach((dMap) => Object.keys(dMap || {}).forEach((dist) => districts.add(dist)));
+    } else if (hierarchy[divVal]) {
+        Object.keys(hierarchy[divVal]).forEach((dist) => districts.add(dist));
+    }
+    Array.from(districts).sort().forEach((dist) => {
+        const opt = document.createElement('option');
+        opt.value = dist;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(dist) : dist;
+        if (dist === prevDist) opt.selected = true;
+        distSel.appendChild(opt);
+    });
+    onAuthDaDistChange(shouldRender);
+}
+
+function onAuthDaDistChange(shouldRender = true) {
+    const hierarchy = (typeof geoHierarchy !== 'undefined' && geoHierarchy) ? geoHierarchy : (window.DEFAULT_BD_GEO_HIERARCHY || {});
+    const divVal = document.getElementById('auth-da-div')?.value || 'all';
+    const distVal = document.getElementById('auth-da-dist')?.value || 'all';
+    const upzSel = document.getElementById('auth-da-upz');
+    if (!upzSel) return;
+    const prevUpz = upzSel.value || 'all';
+    const allUpzLbl = typeof t === 'function' ? t('geo_all_upazillas') : 'All Upazillas';
+    upzSel.innerHTML = `<option value="all">${allUpzLbl}</option>`;
+
+    const upazillas = new Set();
+    const divKeys = divVal === 'all' ? Object.keys(hierarchy) : [divVal];
+    divKeys.forEach((d) => {
+        const dMap = hierarchy[d] || {};
+        const distKeys = distVal === 'all' ? Object.keys(dMap) : [distVal];
+        distKeys.forEach((dist) => (dMap[dist] || []).forEach((u) => upazillas.add(u)));
+    });
+    Array.from(upazillas).sort().forEach((u) => {
+        const opt = document.createElement('option');
+        opt.value = u;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(u) : u;
+        if (u === prevUpz) opt.selected = true;
+        upzSel.appendChild(opt);
+    });
+    if (shouldRender) renderAuthDensityAnalysis();
+}
+
+function resetAuthDaFilters() {
+    const d = document.getElementById('auth-da-div');
+    const dist = document.getElementById('auth-da-dist');
+    const u = document.getElementById('auth-da-upz');
+    if (d) d.value = 'all';
+    if (dist) dist.value = 'all';
+    if (u) u.value = 'all';
+    onAuthDaDivChange(true);
+}
+
+function renderAuthDensityAnalysis() {
+    const isBn = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn')
+        || localStorage.getItem('sorok_lang') === 'bn'
+        || document.documentElement.lang === 'bn';
+    const subEl = document.getElementById('auth-da-sub');
+    if (subEl) {
+        subEl.textContent = isBn
+            ? 'উপজেলা অনুযায়ী দৈনিক গর্ত শনাক্তকরণ ও মেরামতের গ্রাফিক্যাল বিশ্লেষণ।'
+            : 'Daily pothole records vs repaired potholes across upazillas.';
+    }
+
+    if (typeof renderUpazillaDensityWaveChart !== 'function') return;
+
+    const divVal = document.getElementById('auth-da-div')?.value || 'all';
+    const distVal = document.getElementById('auth-da-dist')?.value || 'all';
+    const upzVal = document.getElementById('auth-da-upz')?.value || 'all';
+
+    const reports = Array.isArray(allReports) ? allReports : [];
+    const filtered = reports.filter((r) => {
+        if (divVal !== 'all' && (r.division || '').trim().toLowerCase() !== divVal.toLowerCase()) return false;
+        if (distVal !== 'all' && (r.district || '').trim().toLowerCase() !== distVal.toLowerCase()) return false;
+        if (upzVal !== 'all' && (r.upazilla || '').trim().toLowerCase() !== upzVal.toLowerCase()) return false;
+        return true;
+    });
+
+    renderUpazillaDensityWaveChart('auth-upazilla-density-wave', filtered, upzVal, reports.length);
 }

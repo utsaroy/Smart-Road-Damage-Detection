@@ -22,11 +22,21 @@ let currentScope = 'upazilla'; // 'upazilla' (default) | 'national'
 let currentAssignmentFilter = 'all'; // 'all' (default to show all hazards) | 'me'
 
 document.addEventListener('DOMContentLoaded', () => {
-    initCrewMap();
-    initCrewSupabase();
+    // Hydrate from local cache immediately for 0ms initial render while live sync runs in background
+    try {
+        const cached = JSON.parse(localStorage.getItem('sorok_crew_reports_cache') || 'null');
+        if (Array.isArray(cached) && cached.length > 0) {
+            allCrewReports = cached;
+            window.allCrewReports = cached;
+            window._crewDataLoaded = true;
+        }
+    } catch (e) {}
+
+    applyCrewLanguage(currentAppLang);
+    try { initCrewMap(); } catch (e) { console.warn('initCrewMap warning:', e); }
+    try { initCrewSupabase(); } catch (e) { console.warn('initCrewSupabase warning:', e); }
     loadCrewData();
     loadPeerCrews();
-    applyCrewLanguage(currentAppLang);
 });
 
 // Initialize Supabase Client & Realtime Subscription
@@ -127,9 +137,9 @@ async function loadCrewData() {
     try {
         let loaded = false;
 
-        // 1. Fetch from local API endpoint
+        // 1. Fetch from local SQLite fast endpoint first (< 10ms), then sync Supabase in background
         try {
-            const resp = await fetch('api/get_hazards.php');
+            const resp = await fetch('api/get_hazards.php?fast=1');
             if (resp.ok) {
                 const data = await resp.json();
                 if (data.success && Array.isArray(data.data) && data.data.length > 0) {
@@ -138,7 +148,26 @@ async function loadCrewData() {
                 }
             }
         } catch (apiErr) {
-            console.warn('Local API fetch error, checking Supabase directly:', apiErr);
+            console.warn('Local fast API fetch error, checking Supabase directly:', apiErr);
+        }
+
+        // Background cloud sync after fast render
+        if (loaded && !window._crewBgSyncScheduled) {
+            window._crewBgSyncScheduled = true;
+            setTimeout(async () => {
+                try {
+                    const syncResp = await fetch('api/get_hazards.php');
+                    if (syncResp.ok) {
+                        const syncData = await syncResp.json();
+                        if (syncData.success && Array.isArray(syncData.data) && syncData.data.length > 0) {
+                            allCrewReports = syncData.data;
+                            window.allCrewReports = allCrewReports;
+                            try { localStorage.setItem('sorok_crew_reports_cache', JSON.stringify(allCrewReports)); } catch (e) {}
+                            applyCrewFilters();
+                        }
+                    }
+                } catch (e) {}
+            }, 400);
         }
 
         // 2. Direct Supabase Cloud Database Query Fallback
@@ -150,8 +179,34 @@ async function loadCrewData() {
             }
         }
 
+        // Handle deep-link to Crew GIS Map (?view=map&focus=ID)
+        const urlParams = new URLSearchParams(window.location.search);
+        const targetView = urlParams.get('view');
+        const focusId = urlParams.get('focus');
+        const isDeepLinkMap = (targetView === 'map' && !window._crewDeepLinkHandled);
+        if (isDeepLinkMap) {
+            window._crewDeepLinkHandled = true;
+        }
+
+        window._crewDataLoaded = true;
         window.allCrewReports = allCrewReports;
+        try {
+            localStorage.setItem('sorok_crew_reports_cache', JSON.stringify(allCrewReports));
+        } catch (e) {}
+        populateCrewUpazillaFilter(allCrewReports);
         applyCrewFilters();
+
+        if (isDeepLinkMap) {
+            if (typeof switchCrewView === 'function') {
+                switchCrewView('overview');
+            }
+            if (focusId && typeof flyToCrewReport === 'function') {
+                setTimeout(() => flyToCrewReport(focusId), 200);
+            }
+            if (window.history && window.history.replaceState) {
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
+        }
     } catch (e) {
         console.error('Failed to load crew hazards:', e);
     }
@@ -216,8 +271,14 @@ function applyCrewFilters() {
     // Dynamic Scope Notice Banner
     const noticeEl = document.getElementById('crew-scope-notice');
 
-    // 1. Scope Filter: Upazilla vs All Bangladesh
-    if (currentScope === 'upazilla') {
+    // 1. Scope Filter: Upazilla vs All Bangladesh (if user explicitly selects a geo filter, search across all reports)
+    const cDiv = document.getElementById('crew-geo-division')?.value || 'all';
+    const cDist = document.getElementById('crew-geo-district')?.value || 'all';
+    const cUpz = document.getElementById('crew-geo-upazilla')?.value || 'all';
+    const cGeoSearch = (document.getElementById('crew-geo-search')?.value || '').trim().toLowerCase();
+    const hasExplicitGeoFilter = (cDiv !== 'all' || cDist !== 'all' || cUpz !== 'all' || cGeoSearch !== '');
+
+    if (currentScope === 'upazilla' && !hasExplicitGeoFilter) {
         if (upazillaCount > 0) {
             list = upazillaOnly;
             if (noticeEl) noticeEl.classList.add('hidden');
@@ -264,6 +325,39 @@ function applyCrewFilters() {
         list = list.filter(r => isReportAssignedToCurrentCrew(r));
     }
 
+    // 2b. Work Order Tab Filter
+    if (window.crewWorkOrderTab && window.crewWorkOrderTab !== 'all') {
+        list = list.filter(r => {
+            const st = (r.status || '').toLowerCase();
+            if (window.crewWorkOrderTab === 'assigned') return st === 'assigned' || st === 'rework_required';
+            if (window.crewWorkOrderTab === 'under_repair') return st === 'under_repair' || st === 'in_progress';
+            if (window.crewWorkOrderTab === 'completed') return ['resolved', 'verified', 'repair_submitted', 'verified_repaired'].includes(st);
+            return true;
+        });
+    }
+
+    // 2c. Hierarchical Geographic Filter (Division -> District -> Upazilla + Quick Search)
+    if (cDiv !== 'all') list = list.filter(r => (r.division || '').trim().toLowerCase() === cDiv.toLowerCase());
+    if (cDist !== 'all') list = list.filter(r => (r.district || '').trim().toLowerCase() === cDist.toLowerCase());
+    if (cUpz !== 'all') list = list.filter(r => (r.upazilla || '').trim().toLowerCase() === cUpz.toLowerCase());
+    if (cGeoSearch) list = list.filter(r => (r.upazilla || '').toLowerCase().includes(cGeoSearch) || (r.district || '').toLowerCase().includes(cGeoSearch));
+
+    // Rework Alert Banner check
+    const reworkBanner = document.getElementById('crew-rework-banner');
+    const reworkMsg = document.getElementById('crew-rework-msg');
+    const reworkItem = allCrewReports.find(r => (r.status || '').toLowerCase() === 'rework_required' && isReportAssignedToCurrentCrew(r));
+    if (reworkBanner) {
+        if (reworkItem) {
+            reworkBanner.classList.remove('hidden');
+            if (reworkMsg) {
+                reworkMsg.textContent = `${reworkItem.id}: ${reworkItem.rework_remarks || reworkItem.verified_notes || 'Please review engineer feedback and re-submit repair proof.'}`;
+            }
+            window._firstReworkReportId = reworkItem.id;
+        } else {
+            reworkBanner.classList.add('hidden');
+        }
+    }
+
     // 3. Search query
     const q = (document.getElementById('crew-search-input')?.value || '').trim().toLowerCase();
     if (q) {
@@ -280,12 +374,15 @@ function applyCrewFilters() {
     renderCrewTable(list);
     updateCrewMapMarkers(list);
 
-    // Update Subtitle Count (Without duplication)
-    const countEl = document.getElementById('crew-records-count');
-    if (countEl) {
-        countEl.textContent = currentAppLang === 'bn' 
-            ? `${formatNumber(list.length)} টি রেকর্ড` 
-            : `${list.length} records`;
+    if (typeof renderUpazillaDensityWaveChart === 'function') {
+        const activeUpzLabel = cUpz !== 'all'
+            ? cUpz
+            : (currentScope === 'upazilla' && !hasExplicitGeoFilter ? CREW_CONFIG.upazilla : 'all');
+        renderUpazillaDensityWaveChart('crew-upazilla-density-wave', list, activeUpzLabel, (allCrewReports || []).length);
+    }
+
+    if (typeof renderCrewAnalyticsSegment === 'function') {
+        renderCrewAnalyticsSegment();
     }
 
     lucide.createIcons();
@@ -332,7 +429,7 @@ function renderCrewTable(reports) {
     if (reports.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="7" class="py-12 text-center text-slate-500">
+                <td colspan="5" class="py-12 text-center text-slate-500">
                     <div class="flex flex-col items-center justify-center gap-2">
                         <i data-lucide="inbox" class="w-8 h-8 text-slate-400"></i>
                         <span class="font-bold text-sm">${currentAppLang === 'bn' ? 'কোন কাজের রেকর্ড পাওয়া যায়নি' : 'No road defect records found in this view.'}</span>
@@ -379,159 +476,69 @@ function renderCrewTable(reports) {
                 </td>
 
                 <!-- ID & Date -->
-                <td class="py-3 px-4">
-                    <div class="font-bold text-slate-900 text-xs hover:text-amber-600 cursor-pointer" onclick="openCrewRepairModal('${r.id}')">
+                <td class="py-3.5 px-4">
+                    <div class="font-bold text-slate-900 text-sm hover:text-amber-600 cursor-pointer" onclick="openCrewDetailsPage('${r.id}')">
                         ${r.id}
                     </div>
-                    <div class="text-[11px] text-slate-500 mt-0.5">
+                    <div class="text-xs text-slate-500 mt-0.5">
                         ${formatDate(r.reported_at)}
                     </div>
-                    ${r.title ? `
-                        <span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
-                            ${r.title}
-                        </span>
-                    ` : ''}
                 </td>
 
-                <!-- Location & Coordinates (Click-to-Fly directly on GIS Map) -->
-                <td class="py-3 px-4">
-                    <div class="flex items-center gap-1.5 mb-1">
-                        <button type="button" onclick="flyToCrewReport('${r.id}')" 
-                                title="${currentAppLang === 'bn' ? 'ম্যাপে সরাসরি এই অবস্থানটি দেখুন' : 'Click to locate on live map'}"
-                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition cursor-pointer whitespace-nowrap shadow-2xs">
-                            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-sky-600"></i>
-                            <span>${upazillaText}, ${districtText}</span>
-                        </button>
-                    </div>
-                    <div class="text-xs font-semibold text-slate-800 truncate max-w-[210px]" title="${r.road_name || ''}">
-                        ${r.road_name || (currentAppLang === 'bn' ? `${upazillaText} সড়ক সেগমেন্ট` : `${r.upazilla || 'Survey'} Route Segment`)}
-                    </div>
-                    <div class="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-                        <button type="button" onclick="flyToCrewReport('${r.id}')" class="font-mono text-sky-700 hover:text-sky-900 font-medium cursor-pointer">
-                            ${lat}, ${lng}
-                        </button>
-                    </div>
+                <!-- Location (Upazilla Name Only) -->
+                <td class="py-3.5 px-4">
+                    <button type="button" onclick="if (typeof switchCrewView === 'function') switchCrewView('overview'); setTimeout(() => flyToCrewReport('${r.id}'), 120);"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition cursor-pointer whitespace-nowrap">
+                        <i data-lucide="map-pin" class="w-3.5 h-3.5 text-sky-600"></i>
+                        <span>${upazillaText}</span>
+                    </button>
                 </td>
 
-                <!-- Severity & Confidence -->
-                <td class="py-3 px-4">
-                    <span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${sevClass}">
-                        ${r.severity || 'HIGH'}
-                    </span>
-                    <div class="text-[11px] text-slate-500 mt-1 font-medium">
-                        ${conf}% ${currentAppLang === 'bn' ? 'নির্ভুলতা' : 'confidence'}
-                    </div>
-                </td>
-
-                <!-- Assigned Crew -->
-                <td class="py-3 px-4">
-                    ${r.assigned_crew ? `
-                        <div class="flex items-center gap-1.5">
-                            <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center shrink-0 border border-amber-300">
-                                👷
-                            </span>
-                            <div class="truncate max-w-[150px]">
-                                <div class="text-xs font-bold text-slate-800 truncate" title="${r.assigned_crew}">
-                                    ${r.assigned_crew.split('(')[0].trim()}
-                                </div>
-                                ${isMine ? `
-                                    <span class="inline-block text-[9px] font-extrabold text-amber-700 bg-amber-50 px-1 rounded border border-amber-200">
-                                        ${currentAppLang === 'bn' ? 'আমার দল' : 'My Team'}
-                                    </span>
-                                ` : ''}
-                            </div>
-                        </div>
-                    ` : `
-                        <span class="text-xs text-slate-400 italic">
-                            ${currentAppLang === 'bn' ? 'অর্পণ করা হয়নি' : 'Unassigned'}
-                        </span>
-                    `}
-                </td>
-
-                <!-- Upload Repaired Photo Image -->
-                <td class="py-3 px-4">
-                    ${r.repair_image_url ? `
-                        <div class="flex items-center gap-2">
-                            <a href="${r.repair_image_url}" target="_blank" title="View Full Repair Photo" class="relative group block">
-                                <img src="${r.repair_image_url}" alt="Repaired Photo" class="w-12 h-12 rounded-lg object-cover border-2 border-emerald-500 shadow-2xs group-hover:scale-105 transition" onerror="this.src='uploads/potholes/rpt-1792217799588.jpg'">
-                                <div class="absolute -bottom-1 -right-1 bg-emerald-600 text-white rounded-full p-0.5 shadow-xs">
-                                    <i data-lucide="check" class="w-2.5 h-2.5"></i>
-                                </div>
-                            </a>
-                            <div class="flex flex-col">
-                                <span class="text-[11px] font-bold text-emerald-700 flex items-center gap-0.5">
-                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
-                                    ${currentAppLang === 'bn' ? 'ছবি সম্পন্ন' : 'Uploaded'}
-                                </span>
-                                ${isMine ? `
-                                    <label class="text-[10px] text-amber-600 hover:text-amber-700 underline font-semibold cursor-pointer mt-0.5">
-                                        <span>${currentAppLang === 'bn' ? 'ছবি পরিবর্তন' : 'Replace Photo'}</span>
-                                        <input type="file" accept="image/*" class="hidden" onchange="uploadCrewRepairPhoto('${r.id}', this)">
-                                    </label>
-                                ` : ''}
-                            </div>
-                        </div>
-                    ` : `
-                        ${isMine ? `
-                            ${(st === 'under_repair' || st === 'in_progress' || st === 'resolved') ? `
-                                <div>
-                                    <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer transition shadow-2xs"
-                                           title="${currentAppLang === 'bn' ? 'মেরামতের সমাপ্তির ছবি আপলোড করুন (স্ট্যাটাস Repaired হয়ে যাবে)' : 'Upload repaired photo (Status will be changed to Repaired)'}">
-                                        <i data-lucide="camera" class="w-3.5 h-3.5 text-emerald-600"></i>
-                                        <span>${currentAppLang === 'bn' ? 'ছবি আপলোড' : 'Upload Photo'}</span>
-                                        <input type="file" accept="image/*" class="hidden" onchange="uploadCrewRepairPhoto('${r.id}', this)">
-                                    </label>
-                                </div>
-                            ` : `
-                                <div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 text-xs font-medium"
-                                     title="${currentAppLang === 'bn' ? 'ছবি আপলোড করার পূর্বে স্ট্যাটাস \"মেরামত চলছে\" (Under Repair) হতে হবে' : 'Status must be changed to Under Repair before uploading repair photo'}">
-                                    <i data-lucide="lock" class="w-3.5 h-3.5 text-slate-400"></i>
-                                    <span>${currentAppLang === 'bn' ? 'আগে কাজ শুরু করুন' : 'Start Repair First'}</span>
-                                </div>
-                            `}
-                        ` : `
-                            <span class="text-xs text-slate-400 italic">
-                                ${currentAppLang === 'bn' ? 'কোনো ছবি নেই' : 'No photo'}
-                            </span>
-                        `}
-                    `}
-                </td>
-
-                <!-- Lifecycle Status (Editable ONLY if assigned to Current Crew; otherwise Read-Only) -->
-                <td class="py-3 px-4">
-                    ${isMine ? `
+                <!-- Lifecycle Status (Editable ONLY if assigned to Current Crew and not yet certified; otherwise Read-Only) -->
+                <td class="py-3.5 px-4">
+                    ${(isMine && !['verified', 'verified_repaired'].includes(st)) ? `
                         <div class="flex items-center gap-1.5">
                             <select onchange="updateCrewDefectStatus('${r.id}', this.value, this)"
                                     title="${currentAppLang === 'bn' ? 'কাজের অগ্রগতি অনুসারে স্ট্যাটাস পরিবর্তন করুন' : 'Change status as field repair progresses'}"
                                     class="text-xs font-bold px-2.5 py-1.5 rounded-xl border transition cursor-pointer shadow-2xs ${
-                                        st === 'resolved' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
+                                        st === 'resolved' || st === 'repair_submitted' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
                                         st === 'under_repair' || st === 'in_progress' ? 'bg-sky-50 text-sky-800 border-sky-300' :
+                                        st === 'rework_required' ? 'bg-rose-50 text-rose-800 border-rose-300' :
                                         st === 'assigned' ? 'bg-amber-50 text-amber-800 border-amber-300' :
                                         'bg-slate-50 text-slate-700 border-slate-300'
                                     }">
                                 <option value="assigned" ${st === 'assigned' ? 'selected' : ''}>👷 ${currentAppLang === 'bn' ? 'অর্পণকৃত' : 'Assigned'}</option>
                                 <option value="under_repair" ${st === 'under_repair' || st === 'in_progress' ? 'selected' : ''}>🔧 ${currentAppLang === 'bn' ? "মেরামত চলছে" : 'Under Repair'}</option>
+                                <option value="repair_submitted" ${st === 'repair_submitted' ? 'selected' : ''}>📸 ${currentAppLang === 'bn' ? 'মেরামত জমা' : 'Repair Submitted'}</option>
                                 <option value="resolved" ${st === 'resolved' ? 'selected' : ''}>✅ ${currentAppLang === 'bn' ? "মেরামত সম্পন্ন" : 'Repaired / Resolved'}</option>
+                                ${st === 'rework_required' ? `<option value="rework_required" selected>⚠️ ${currentAppLang === 'bn' ? 'পুনরায় কাজ প্রয়োজন' : 'Rework Required'}</option>` : ''}
                             </select>
                         </div>
                     ` : `
-                        <!-- Read-Only Badge for Other Crews & Unassigned Tasks -->
+                        <!-- Read-Only Badge for Certified Repairs, Other Crews & Unassigned Tasks -->
                         <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold select-none shadow-2xs ${
-                            st === 'resolved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                            st === 'resolved' || st === 'repair_submitted' || st === 'verified_repaired' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                             st === 'under_repair' || st === 'in_progress' ? 'bg-sky-50 text-sky-700 border-sky-200' :
+                            st === 'rework_required' ? 'bg-rose-50 text-rose-700 border-rose-200' :
                             st === 'assigned' ? 'bg-amber-50 text-amber-800 border-amber-200' :
                             st === 'verified' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
                             'bg-slate-50 text-slate-600 border-slate-200'
-                        }" title="${r.assigned_crew ? (currentAppLang === 'bn' ? `অন্য মেরামত দলের (${r.assigned_crew.split('(')[0].trim()}) কাজ - কেবল দেখা যাবে` : `Assigned to ${r.assigned_crew.split('(')[0].trim()} (View Only)`) : (currentAppLang === 'bn' ? 'কর্তৃপক্ষের অনুমোদন প্রয়োজন' : 'Unassigned (Authority Action Required)')}">
+                        }" title="${r.assigned_crew ? (currentAppLang === 'bn' ? `অর্পিত দল: ${r.assigned_crew.split('(')[0].trim()}` : `Assigned to ${r.assigned_crew.split('(')[0].trim()}`) : (currentAppLang === 'bn' ? 'কর্তৃপক্ষের অনুমোদন প্রয়োজন' : 'Unassigned (Authority Action Required)')}">
                             <span>${
+                                st === 'verified_repaired' ? '🛡️' :
+                                st === 'repair_submitted' ? '📸' :
                                 st === 'resolved' ? '✅' :
                                 st === 'under_repair' || st === 'in_progress' ? '🔧' :
+                                st === 'rework_required' ? '⚠️' :
                                 st === 'assigned' ? '👷' :
                                 st === 'verified' ? '🔍' : '⏳'
                             }</span>
                             <span>${
+                                st === 'verified_repaired' ? (currentAppLang === 'bn' ? 'অনুমোদিত মেরামত' : 'Verified Repaired') :
+                                st === 'repair_submitted' ? (currentAppLang === 'bn' ? 'মেরামত জমা' : 'Repair Submitted') :
                                 st === 'resolved' ? (currentAppLang === 'bn' ? "মেরামত সম্পন্ন" : 'Resolved') :
                                 st === 'under_repair' || st === 'in_progress' ? (currentAppLang === 'bn' ? "মেরামত চলছে" : 'Under Repair') :
+                                st === 'rework_required' ? (currentAppLang === 'bn' ? 'পুনরায় কাজ প্রয়োজন' : 'Rework Required') :
                                 st === 'assigned' ? (currentAppLang === 'bn' ? 'অর্পণকৃত' : 'Assigned') :
                                 st === 'verified' ? (currentAppLang === 'bn' ? 'যাচাইকৃত' : 'Verified') :
                                 (currentAppLang === 'bn' ? 'অপেক্ষমান' : 'Pending Review')
@@ -541,13 +548,18 @@ function renderCrewTable(reports) {
                     `}
                 </td>
 
-                <!-- Actions (Log icon removed, clean map locate button retained) -->
+                <!-- Details (GIS Map Pin + Details Page) -->
                 <td class="py-3 px-4 text-right">
-                    <div class="flex items-center justify-end">
-                        <button type="button" onclick="flyToCrewReport('${r.id}')" 
+                    <div class="flex items-center justify-end gap-2">
+                        <button type="button" onclick="if (typeof switchCrewView === 'function') switchCrewView('map'); setTimeout(() => flyToCrewReport('${r.id}'), 120);" 
                                 title="${currentAppLang === 'bn' ? 'ম্যাপে সরাসরি অবস্থান দেখুন' : 'Locate on GIS Map'}"
-                                class="p-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition cursor-pointer shadow-2xs">
+                                class="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center transition cursor-pointer">
                             <i data-lucide="map" class="w-4 h-4"></i>
+                        </button>
+                        <button type="button" onclick="openCrewDetailsPage('${r.id}')"
+                                class="px-3.5 py-2 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-full text-xs font-bold transition inline-flex items-center gap-1.5 border border-slate-200 shadow-2xs cursor-pointer">
+                            <i data-lucide="eye" class="w-4 h-4 text-slate-500"></i>
+                            <span>${currentAppLang === 'bn' ? 'বিস্তারিত' : 'Details'}</span>
                         </button>
                     </div>
                 </td>
@@ -738,6 +750,16 @@ function openCrewRepairModal(reportId, isReadOnly = false) {
         if (submitBtn) submitBtn.classList.remove('hidden');
     }
 
+    const gmapsNav = document.getElementById('modal-gmaps-nav');
+    if (gmapsNav && report.latitude && report.longitude) {
+        gmapsNav.href = `https://www.google.com/maps/dir/?api=1&destination=${report.latitude},${report.longitude}`;
+    }
+
+    const matEl = document.getElementById('modal-materials-used');
+    if (matEl) matEl.value = report.materials_used || '';
+    const costEl = document.getElementById('modal-repair-cost');
+    if (costEl) costEl.value = report.repair_cost_bdt || '';
+
     const modal = document.getElementById('crew-repair-modal');
     if (modal) {
         modal.classList.remove('hidden');
@@ -747,6 +769,16 @@ function openCrewRepairModal(reportId, isReadOnly = false) {
 }
 
 function closeCrewRepairModal() {
+    const gmapsNav = document.getElementById('modal-gmaps-nav');
+    if (gmapsNav && report.latitude && report.longitude) {
+        gmapsNav.href = `https://www.google.com/maps/dir/?api=1&destination=${report.latitude},${report.longitude}`;
+    }
+
+    const matEl = document.getElementById('modal-materials-used');
+    if (matEl) matEl.value = report.materials_used || '';
+    const costEl = document.getElementById('modal-repair-cost');
+    if (costEl) costEl.value = report.repair_cost_bdt || '';
+
     const modal = document.getElementById('crew-repair-modal');
     if (modal) {
         modal.classList.remove('flex');
@@ -778,12 +810,22 @@ async function submitCrewRepair(e) {
     const formData = new FormData();
     formData.append('report_id', reportId);
     formData.append('status', newStatus);
+    if (newStatus === 'repair_submitted') {
+        formData.append('action', 'submit_proof');
+    }
     formData.append('repair_notes', notes);
+    formData.append('materials_used', document.getElementById('modal-materials-used')?.value?.trim() || '');
+    formData.append('repair_cost_bdt', document.getElementById('modal-repair-cost')?.value?.trim() || '');
     formData.append('assigned_crew', `${CREW_CONFIG.userName} (${CREW_CONFIG.teamName || 'Road Repair Unit'})`);
     formData.append('assigned_crew_id', CREW_CONFIG.userId);
 
     if (fileInput && fileInput.files[0]) {
         formData.append('repair_image', fileInput.files[0]);
+    }
+
+    if (newStatus === 'repair_submitted' && !hasExistingRepairImage && !hasNewRepairImage) {
+        alert('Please upload a post-repair proof photo before submitting.');
+        return;
     }
 
     try {
@@ -864,37 +906,32 @@ function renderPeerCrews(crews) {
     container.innerHTML = crews.map(c => {
         const isCurrent = c.id === CREW_CONFIG.userId;
         return `
-            <div class="p-3.5 rounded-xl border ${isCurrent ? 'bg-amber-50/40 border-amber-300' : 'bg-slate-50 border-slate-200'} flex flex-col justify-between">
+            <div class="p-4 sm:p-5 rounded-xl border ${isCurrent ? 'bg-amber-50/40 border-amber-300' : 'bg-slate-50 border-slate-200'} flex flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-bold text-slate-900">${c.name}</span>
+                        <span class="text-base font-bold text-slate-900">${c.name}</span>
                         ${isCurrent ? `
-                            <span class="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-amber-500 text-white">
+                            <span class="text-xs font-extrabold uppercase px-2 py-0.5 rounded bg-amber-500 text-white">
                                 ${currentAppLang === 'bn' ? 'আপনি' : 'You'}
                             </span>
-                        ` : `
-                            <span class="text-[10px] font-semibold text-emerald-600 flex items-center gap-1">
-                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
-                                Active
-                            </span>
-                        `}
+                        ` : ''}
                     </div>
-                    <div class="text-[11px] text-slate-500 mt-0.5">
+                    <div class="text-sm text-slate-600 mt-1">
                         ${c.team_name || 'Highway Maintenance Crew'} &bull; ${c.upazilla}
                     </div>
 
                     ${c.phone ? `
-                        <div class="text-[11px] text-slate-600 mt-2 flex items-center gap-1.5">
-                            <i data-lucide="phone" class="w-3 h-3 text-slate-400"></i>
+                        <div class="text-sm text-slate-700 mt-2.5 flex items-center gap-2">
+                            <i data-lucide="phone" class="w-4 h-4 text-slate-400"></i>
                             <a href="tel:${c.phone}" class="hover:text-amber-700 font-mono">${c.phone}</a>
                         </div>
                     ` : ''}
                 </div>
 
-                <div class="mt-3 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
-                    <span class="text-slate-400 font-mono text-[10px]">${c.id}</span>
+                <div class="mt-3.5 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-xs sm:text-sm">
+                    <span class="text-slate-400 font-mono text-xs">${c.id}</span>
                     ${c.active_report_ids ? `
-                        <span class="text-sky-700 font-medium truncate max-w-[150px]" title="Assigned: ${c.active_report_ids}">
+                        <span class="text-sky-700 font-semibold truncate max-w-[180px]" title="Assigned: ${c.active_report_ids}">
                             🔧 ${c.active_report_ids.split(',').length} ${currentAppLang === 'bn' ? 'টি মেরামত' : 'Defects'}
                         </span>
                     ` : `
@@ -911,7 +948,7 @@ function renderPeerCrews(crews) {
 // Toast Notifications
 function showCrewToast(msg) {
     const toast = document.createElement('div');
-    toast.className = 'fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-amber-500/30 text-xs font-bold flex items-center gap-2 animate-bounce';
+    toast.className = 'fixed bottom-5 left-1/2 -translate-x-1/2 z-[1200] bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 text-center animate-bounce';
     toast.innerHTML = `
         <span class="w-2 h-2 rounded-full bg-amber-400"></span>
         <span>${msg}</span>
@@ -947,9 +984,9 @@ async function handleLogout() {
     if (!confirm(currentAppLang === 'bn' ? 'আপনি কি ড্যাশবোর্ড থেকে লগআউট করতে চান?' : 'Are you sure you want to sign out?')) return;
     try {
         await fetch('api/auth.php?action=logout');
-        window.location.href = 'login.php';
+        window.location.href = 'login.php?view=signin';
     } catch (e) {
-        window.location.href = 'login.php';
+        window.location.href = 'login.php?view=signin';
     }
 }
 
@@ -1060,6 +1097,13 @@ function applyCrewLanguage(lang) {
     if (thRepairPhoto) thRepairPhoto.textContent = isBn ? "মেরামতের ছবি আপলোড" : 'Upload Repaired Photo Image';
 
     if (tableHeading) tableHeading.textContent = isBn ? 'সড়ক মেরামত কার্যভার ও গর্তের রেকর্ড' : 'Road Repair Assignments & Pothole Records';
+    const woTabLabels = isBn
+        ? { all: 'সকল', assigned: 'দায়িত্বপ্রাপ্ত', under_repair: 'মেরামত চলছে', completed: 'সম্পন্ন' }
+        : { all: 'All', assigned: 'Assigned', under_repair: 'Under Repair', completed: 'Completed' };
+    document.querySelectorAll('[data-wo-tab]').forEach((btn) => {
+        const key = btn.getAttribute('data-wo-tab');
+        if (woTabLabels[key]) btn.textContent = woTabLabels[key];
+    });
     if (searchInput) searchInput.placeholder = isBn ? 'আইডি, সড়ক, মেরামত দল দিয়ে খুঁজুন...' : 'Search by ID, Road, Crew...';
     if (thPhoto) thPhoto.textContent = isBn ? 'ছবি' : 'Photo';
     if (thIdDate) thIdDate.textContent = isBn ? 'ত্রুটির আইডি ও তারিখ' : 'Defect ID & Date';
@@ -1110,11 +1154,330 @@ function applyCrewLanguage(lang) {
     }
 
     // 9. Re-render dynamic components
+    if (typeof populateCrewUpazillaFilter === 'function' && allCrewReports && allCrewReports.length > 0) {
+        populateCrewUpazillaFilter(allCrewReports);
+    }
+    if (typeof populateCrewAnalyticsFilters === 'function') {
+        populateCrewAnalyticsFilters();
+    }
     applyCrewFilters();
+    if (typeof renderCrewAnalyticsSegment === 'function') {
+        renderCrewAnalyticsSegment();
+    }
     if (peerCrewsData && peerCrewsData.length > 0) {
         renderPeerCrews(peerCrewsData);
     }
     if (typeof updateCrewNearestHazardDisplay === 'function') {
         updateCrewNearestHazardDisplay();
     }
+}
+
+
+// Work Order Tabs & Quick Actions
+window.crewWorkOrderTab = 'all';
+
+function setCrewWorkOrderTab(tab) {
+    window.crewWorkOrderTab = tab;
+    document.querySelectorAll('[data-wo-tab]').forEach((btn) => {
+        const active = btn.getAttribute('data-wo-tab') === tab;
+        btn.className = active
+            ? 'px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs cursor-pointer'
+            : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer';
+    });
+    applyCrewFilters();
+}
+
+function quickStartCrewWork() {
+    const sel = document.getElementById('modal-new-status');
+    if (sel) sel.value = 'under_repair';
+    const form = document.getElementById('crew-repair-modal')?.querySelector('form');
+    if (form) form.requestSubmit();
+}
+
+function openFirstReworkModal() {
+    if (window._firstReworkReportId) {
+        openCrewRepairModal(window._firstReworkReportId, false);
+    }
+}
+
+function openCrewDetailsPage(reportId) {
+    if (!reportId) return;
+    window.location.href = `crew_details.php?id=${encodeURIComponent(reportId)}`;
+}
+
+async function submitCrewProfileUpdate(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    fd.append('action', 'update_profile');
+    try {
+        const resp = await fetch('api/auth.php', { method: 'POST', body: fd });
+        const res = await resp.json();
+        if (res.success) {
+            showCrewToast('✓ Profile updated successfully');
+            setTimeout(() => window.location.reload(), 800);
+        } else {
+            alert(res.error || 'Could not update profile');
+        }
+    } catch (err) {
+        console.error('Crew profile update error:', err);
+    }
+}
+
+window.crewGeoHierarchy = window.DEFAULT_BD_GEO_HIERARCHY || {};
+
+async function populateCrewUpazillaFilter(reports) {
+    if (window.DEFAULT_BD_GEO_HIERARCHY && Object.keys(window.DEFAULT_BD_GEO_HIERARCHY).length > 0) {
+        window.crewGeoHierarchy = window.DEFAULT_BD_GEO_HIERARCHY;
+    } else if (Object.keys(window.crewGeoHierarchy || {}).length <= 1) {
+        try {
+            const resp = await fetch('api/upazilla_analytics.php');
+            const json = await resp.json();
+            if (json.success && json.hierarchy) {
+                window.crewGeoHierarchy = json.hierarchy;
+            }
+        } catch (e) {
+            console.warn('Crew geo hierarchy fallback:', e);
+        }
+    }
+
+    if (Object.keys(window.crewGeoHierarchy || {}).length === 0) {
+        (reports || []).forEach(r => {
+            const d = (r.division || '').trim();
+            const dist = (r.district || '').trim();
+            const upz = (r.upazilla || '').trim();
+            if (d) {
+                window.crewGeoHierarchy[d] = window.crewGeoHierarchy[d] || {};
+                if (dist) {
+                    window.crewGeoHierarchy[d][dist] = window.crewGeoHierarchy[d][dist] || [];
+                    if (upz && !window.crewGeoHierarchy[d][dist].includes(upz)) window.crewGeoHierarchy[d][dist].push(upz);
+                }
+            }
+        });
+    }
+
+    const divSel = document.getElementById('crew-geo-division');
+    if (!divSel) return;
+    const prevDiv = divSel.value || 'all';
+    const allDivLbl = typeof t === 'function' ? t('geo_all_divisions') : 'All Divisions';
+    divSel.innerHTML = `<option value="all">${allDivLbl}</option>`;
+    Object.keys(window.crewGeoHierarchy || {}).sort().forEach(d => {
+        if (Object.keys(window.crewGeoHierarchy[d] || {}).length === 0) return;
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(d) : d;
+        if (d === prevDiv) opt.selected = true;
+        divSel.appendChild(opt);
+    });
+    onCrewGeoDivisionChange(false);
+}
+
+function onCrewGeoDivisionChange(shouldFilter = true) {
+    const divVal = document.getElementById('crew-geo-division')?.value || 'all';
+    const distSel = document.getElementById('crew-geo-district');
+    if (!distSel) return;
+    const prevDist = distSel.value || 'all';
+    const allDistLbl = typeof t === 'function' ? t('geo_all_districts') : 'All Districts';
+    distSel.innerHTML = `<option value="all">${allDistLbl}</option>`;
+
+    const districts = new Set();
+    if (divVal === 'all') {
+        Object.values(window.crewGeoHierarchy || {}).forEach(dMap => Object.keys(dMap || {}).forEach(dist => districts.add(dist)));
+    } else if (window.crewGeoHierarchy[divVal]) {
+        Object.keys(window.crewGeoHierarchy[divVal]).forEach(dist => districts.add(dist));
+    }
+    Array.from(districts).sort().forEach(dist => {
+        const opt = document.createElement('option');
+        opt.value = dist;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(dist) : dist;
+        if (dist === prevDist) opt.selected = true;
+        distSel.appendChild(opt);
+    });
+    onCrewGeoDistrictChange(shouldFilter);
+}
+
+function onCrewGeoDistrictChange(shouldFilter = true) {
+    const divVal = document.getElementById('crew-geo-division')?.value || 'all';
+    const distVal = document.getElementById('crew-geo-district')?.value || 'all';
+    const upzSel = document.getElementById('crew-geo-upazilla');
+    if (!upzSel) return;
+    const prevUpz = upzSel.value || 'all';
+    const allUpzLbl = typeof t === 'function' ? t('geo_all_upazillas') : 'All Upazillas';
+    upzSel.innerHTML = `<option value="all">${allUpzLbl}</option>`;
+
+    const upazillas = new Set();
+    const divKeys = divVal === 'all' ? Object.keys(window.crewGeoHierarchy || {}) : [divVal];
+    divKeys.forEach(d => {
+        const dMap = window.crewGeoHierarchy[d] || {};
+        const distKeys = distVal === 'all' ? Object.keys(dMap) : [distVal];
+        distKeys.forEach(dist => {
+            (dMap[dist] || []).forEach(u => upazillas.add(u));
+        });
+    });
+    Array.from(upazillas).sort().forEach(u => {
+        const opt = document.createElement('option');
+        opt.value = u;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(u) : u;
+        if (u === prevUpz) opt.selected = true;
+        upzSel.appendChild(opt);
+    });
+    if (shouldFilter) applyCrewFilters();
+}
+
+function resetCrewGeoFilters() {
+    const d = document.getElementById('crew-geo-division');
+    const dist = document.getElementById('crew-geo-district');
+    const u = document.getElementById('crew-geo-upazilla');
+    const s = document.getElementById('crew-geo-search');
+    if (d) d.value = 'all';
+    if (dist) dist.value = 'all';
+    if (u) u.value = 'all';
+    if (s) s.value = '';
+    onCrewGeoDivisionChange(true);
+}
+
+/* ==========================================================================
+   CREW GRAPHICAL ANALYTICS SEGMENT (My Upazilla Default + Whole Bangladesh)
+   ========================================================================== */
+let crewAnalyticsScope = 'upazilla'; // 'upazilla' | 'national'
+
+function setCrewAnalyticsScope(scope) {
+    crewAnalyticsScope = scope === 'national' ? 'national' : 'upazilla';
+    const btnUpz = document.getElementById('btn-analytics-scope-upazilla');
+    const btnNat = document.getElementById('btn-analytics-scope-national');
+    const geoBar = document.getElementById('crew-analytics-geo-bar');
+
+    if (crewAnalyticsScope === 'upazilla') {
+        if (btnUpz) btnUpz.className = 'px-3.5 py-2 rounded-lg bg-amber-500 text-white shadow-xs transition cursor-pointer';
+        if (btnNat) btnNat.className = 'px-3.5 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        if (geoBar) geoBar.classList.add('hidden');
+    } else {
+        if (btnNat) btnNat.className = 'px-3.5 py-2 rounded-lg bg-amber-500 text-white shadow-xs transition cursor-pointer';
+        if (btnUpz) btnUpz.className = 'px-3.5 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        if (geoBar) geoBar.classList.remove('hidden');
+        populateCrewAnalyticsFilters();
+    }
+    renderCrewAnalyticsSegment();
+}
+
+function populateCrewAnalyticsFilters() {
+    const hierarchy = window.crewGeoHierarchy || window.DEFAULT_BD_GEO_HIERARCHY || {};
+    const divSel = document.getElementById('crew-analytics-div');
+    if (!divSel) return;
+    const prevDiv = divSel.value || 'all';
+    const allDivLbl = typeof t === 'function' ? t('geo_all_divisions') : 'All Divisions';
+    divSel.innerHTML = `<option value="all">${allDivLbl}</option>`;
+    Object.keys(hierarchy).sort().forEach((d) => {
+        if (Object.keys(hierarchy[d] || {}).length === 0) return;
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(d) : d;
+        if (d === prevDiv) opt.selected = true;
+        divSel.appendChild(opt);
+    });
+    onCrewAnalyticsDivChange(false);
+}
+
+function onCrewAnalyticsDivChange(shouldRender = true) {
+    const hierarchy = window.crewGeoHierarchy || window.DEFAULT_BD_GEO_HIERARCHY || {};
+    const divVal = document.getElementById('crew-analytics-div')?.value || 'all';
+    const distSel = document.getElementById('crew-analytics-dist');
+    if (!distSel) return;
+    const prevDist = distSel.value || 'all';
+    const allDistLbl = typeof t === 'function' ? t('geo_all_districts') : 'All Districts';
+    distSel.innerHTML = `<option value="all">${allDistLbl}</option>`;
+
+    const districts = new Set();
+    if (divVal === 'all') {
+        Object.values(hierarchy).forEach((dMap) => Object.keys(dMap || {}).forEach((dist) => districts.add(dist)));
+    } else if (hierarchy[divVal]) {
+        Object.keys(hierarchy[divVal]).forEach((dist) => districts.add(dist));
+    }
+    Array.from(districts).sort().forEach((dist) => {
+        const opt = document.createElement('option');
+        opt.value = dist;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(dist) : dist;
+        if (dist === prevDist) opt.selected = true;
+        distSel.appendChild(opt);
+    });
+    onCrewAnalyticsDistChange(shouldRender);
+}
+
+function onCrewAnalyticsDistChange(shouldRender = true) {
+    const hierarchy = window.crewGeoHierarchy || window.DEFAULT_BD_GEO_HIERARCHY || {};
+    const divVal = document.getElementById('crew-analytics-div')?.value || 'all';
+    const distVal = document.getElementById('crew-analytics-dist')?.value || 'all';
+    const upzSel = document.getElementById('crew-analytics-upz');
+    if (!upzSel) return;
+    const prevUpz = upzSel.value || 'all';
+    const allUpzLbl = typeof t === 'function' ? t('geo_all_upazillas') : 'All Upazillas';
+    upzSel.innerHTML = `<option value="all">${allUpzLbl}</option>`;
+
+    const upazillas = new Set();
+    const divKeys = divVal === 'all' ? Object.keys(hierarchy) : [divVal];
+    divKeys.forEach((d) => {
+        const dMap = hierarchy[d] || {};
+        const distKeys = distVal === 'all' ? Object.keys(dMap) : [distVal];
+        distKeys.forEach((dist) => (dMap[dist] || []).forEach((u) => upazillas.add(u)));
+    });
+    Array.from(upazillas).sort().forEach((u) => {
+        const opt = document.createElement('option');
+        opt.value = u;
+        opt.textContent = typeof translateGeoName === 'function' ? translateGeoName(u) : u;
+        if (u === prevUpz) opt.selected = true;
+        upzSel.appendChild(opt);
+    });
+    if (shouldRender) renderCrewAnalyticsSegment();
+}
+
+function renderCrewAnalyticsSegment() {
+    const isBn = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn')
+        || localStorage.getItem('sorok_lang') === 'bn'
+        || document.documentElement.lang === 'bn';
+    const upzName = typeof translateGeoName === 'function' ? translateGeoName(CREW_CONFIG.upazilla) : CREW_CONFIG.upazilla;
+
+    const hEl = document.getElementById('crew-analytics-heading');
+    const subEl = document.getElementById('crew-analytics-sub');
+    const myUpzEl = document.getElementById('txt-analytics-my-upz');
+    const allBdEl = document.getElementById('txt-analytics-all-bd');
+
+    if (hEl) hEl.textContent = isBn ? 'উপজেলা গর্তের ঘনত্ব বিশ্লেষণ' : 'Upazilla Pothole Density Analytics';
+    if (subEl) subEl.textContent = isBn ? 'আপনার নির্ধারিত উপজেলা বা সমগ্র বাংলাদেশের দৈনিক গর্ত ও মেরামতের গ্রাফ।' : 'Daily pothole records vs repaired potholes for your assigned upazilla or nationwide.';
+    if (myUpzEl) myUpzEl.textContent = isBn ? `আমার উপজেলা: ${upzName}` : `My Upazilla: ${CREW_CONFIG.upazilla}`;
+    if (allBdEl) allBdEl.textContent = isBn ? 'সমগ্র বাংলাদেশ' : 'All Bangladesh';
+
+    if (typeof renderUpazillaDensityWaveChart !== 'function') return;
+
+    if (!window._crewDataLoaded && (!allCrewReports || allCrewReports.length === 0)) {
+        const chartEl = document.getElementById('crew-analytics-density-chart');
+        if (chartEl) {
+            chartEl.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200/90 p-8 text-center text-xs text-slate-400">${isBn ? 'গ্রাফের তথ্য লোড হচ্ছে...' : 'Loading daily analytics...'}</div>`;
+        }
+        return;
+    }
+
+    const reports = Array.isArray(allCrewReports) ? allCrewReports : [];
+    let filtered = reports;
+    let label = CREW_CONFIG.upazilla;
+
+    if (crewAnalyticsScope === 'upazilla') {
+        const targetUpz = (CREW_CONFIG.upazilla || '').trim().toLowerCase();
+        filtered = reports.filter((r) => {
+            const rUpz = (r.upazilla || '').trim().toLowerCase();
+            const rRoad = (r.road_name || '').toLowerCase();
+            return rUpz === targetUpz || (targetUpz && rRoad.includes(targetUpz));
+        });
+    } else {
+        const divVal = document.getElementById('crew-analytics-div')?.value || 'all';
+        const distVal = document.getElementById('crew-analytics-dist')?.value || 'all';
+        const upzVal = document.getElementById('crew-analytics-upz')?.value || 'all';
+        filtered = reports.filter((r) => {
+            if (divVal !== 'all' && (r.division || '').trim().toLowerCase() !== divVal.toLowerCase()) return false;
+            if (distVal !== 'all' && (r.district || '').trim().toLowerCase() !== distVal.toLowerCase()) return false;
+            if (upzVal !== 'all' && (r.upazilla || '').trim().toLowerCase() !== upzVal.toLowerCase()) return false;
+            return true;
+        });
+        label = upzVal !== 'all' ? upzVal : 'all';
+    }
+
+    renderUpazillaDensityWaveChart('crew-analytics-density-chart', filtered, label, reports.length);
 }
