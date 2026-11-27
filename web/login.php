@@ -55,7 +55,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Tiro+Bangla:ital@0;1&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
     <link rel="stylesheet" href="assets/css/style.css?v=<?= time() ?>">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -70,10 +70,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 <img src="assets/images/logo.png" alt="SorokSurokkha Logo" class="w-11 h-11 sm:w-12 sm:h-12 object-contain drop-shadow-2xs">
                 <div>
                     <div class="flex items-center gap-2">
-                        <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight" data-i18n="app_title">SorokSurokkha</span>
-                        <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 shadow-2xs">
-                            DSS v2.4
-                        </span>
+                        <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight" data-i18n="app_title">Sorok Surokkha</span>
                     </div>
                     <p class="text-xs text-slate-500 font-medium hidden sm:block mt-0.5" data-i18n="app_subtitle">Smart Road Hazard & Construction Crew Management</p>
                 </div>
@@ -113,132 +110,177 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                     </div>
                 </div>
 
-                <form id="form-signup" onsubmit="handleSignUp(event)" class="space-y-3.5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+                <form id="form-signup" onsubmit="handleSignUp(event)" class="space-y-4" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
 
-                    <!-- Role Radio Selector (Comfortably Sized) -->
-                    <div>
-                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5" id="lbl-role-select">
-                            Select Account Role
-                        </label>
+                    <!-- 3-Step Progress Indicator -->
+                    <div class="grid grid-cols-3 gap-2 pb-2 border-b border-slate-100">
+                        <div id="step-ind-1" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                            <span class="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[11px] shrink-0">1</span>
+                            <span class="truncate">Role</span>
+                        </div>
+                        <div id="step-ind-2" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-xs font-semibold">
+                            <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] shrink-0">2</span>
+                            <span class="truncate">Details</span>
+                        </div>
+                        <div id="step-ind-3" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-xs font-semibold">
+                            <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] shrink-0">3</span>
+                            <span class="truncate">Security</span>
+                        </div>
+                    </div>
+
+                    <!-- STEP 1: Role Selection -->
+                    <div id="signup-step-1" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2" id="lbl-role-select">
+                                Select Account Role
+                            </label>
+                            <div class="grid grid-cols-2 gap-3">
+                                <label class="p-3 rounded-xl border border-amber-300 bg-amber-50/60 flex items-center gap-2.5 cursor-pointer transition hover:bg-amber-50 has-[:checked]:border-amber-500 has-[:checked]:bg-amber-100/70 shadow-2xs">
+                                    <input type="radio" name="signup-role" value="crew" checked onchange="toggleCrewGeoFields(true)" class="accent-amber-600 w-4 h-4">
+                                    <div class="min-w-0">
+                                        <div class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5 truncate">
+                                            <i data-lucide="hard-hat" class="w-4 h-4 text-amber-600 shrink-0"></i>
+                                            <span id="lbl-role-crew-title">Crew Member</span>
+                                        </div>
+                                        <div class="text-[11px] text-slate-500 truncate" id="lbl-role-crew-desc">Road Repair Field Team</div>
+                                    </div>
+                                </label>
+
+                                <label class="p-3 rounded-xl border border-slate-200 bg-slate-50/80 flex items-center gap-2.5 cursor-pointer transition hover:bg-sky-50/50 has-[:checked]:border-sky-500 has-[:checked]:bg-sky-50/80 shadow-2xs">
+                                    <input type="radio" name="signup-role" value="authority" onchange="toggleCrewGeoFields(false)" class="accent-sky-600 w-4 h-4">
+                                    <div class="min-w-0">
+                                        <div class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5 truncate">
+                                            <i data-lucide="shield-check" class="w-4 h-4 text-sky-600 shrink-0"></i>
+                                            <span id="lbl-role-auth-title">Authority</span>
+                                        </div>
+                                        <div class="text-[11px] text-slate-500 truncate" id="lbl-role-auth-desc">Road & Highway Dept</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <button type="button" onclick="goToSignUpStep(2)"
+                                class="w-full py-2.5 sm:py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-sm sm:text-base">
+                            <span>Next Step</span>
+                            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- STEP 2: Full Name, Phone, Email, Team -->
+                    <div id="signup-step-2" class="hidden space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-name">Full Name</label>
+                                <input type="text" id="signup-name" name="new_full_name" required placeholder="e.g. Engr. Asaduzzaman"
+                                       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other"
+                                       class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-phone">Phone Number</label>
+                                <input type="text" id="signup-phone" name="new_phone_num" placeholder="+880 1712-345678"
+                                       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other"
+                                       class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-email">Email Address</label>
+                                <input type="email" id="signup-email" name="new_email_addr" required placeholder="name@amarpath.gov.bd"
+                                       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other"
+                                       class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-team">Team / Unit Name</label>
+                                <input type="text" id="signup-team" name="new_team_title" placeholder="e.g. Quick Patch Unit 1"
+                                       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other"
+                                       class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
+                            </div>
+                        </div>
+
                         <div class="grid grid-cols-2 gap-3">
-                            <label class="p-3 rounded-xl border border-amber-300 bg-amber-50/60 flex items-center gap-2.5 cursor-pointer transition hover:bg-amber-50 has-[:checked]:border-amber-500 has-[:checked]:bg-amber-100/70 shadow-2xs">
-                                <input type="radio" name="signup-role" value="crew" checked onchange="toggleCrewGeoFields(true)" class="accent-amber-600 w-4 h-4">
-                                <div class="min-w-0">
-                                    <div class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5 truncate">
-                                        <i data-lucide="hard-hat" class="w-4 h-4 text-amber-600 shrink-0"></i>
-                                        <span id="lbl-role-crew-title">Crew Member</span>
-                                    </div>
-                                    <div class="text-[11px] text-slate-500 truncate" id="lbl-role-crew-desc">Road Repair Field Team</div>
+                            <button type="button" onclick="goToSignUpStep(1)"
+                                    class="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer text-sm border border-slate-200">
+                                <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                                <span>Back</span>
+                            </button>
+                            <button type="button" onclick="goToSignUpStep(3)"
+                                    class="py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-1.5 transition cursor-pointer text-sm">
+                                <span>Next Step</span>
+                                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- STEP 3: Assigned Jurisdiction + Password & Submit -->
+                    <div id="signup-step-3" class="hidden space-y-4">
+                        <div id="crew-geo-section" class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-2">
+                            <div class="text-xs font-bold text-amber-900 flex items-center gap-1.5" id="lbl-geo-jurisdiction">
+                                <i data-lucide="map-pin" class="w-3.5 h-3.5 text-amber-600"></i>
+                                <span>Assigned Jurisdiction (Upazilla)</span>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-2">
+                                <div>
+                                    <select id="signup-division" onchange="onSignUpDivisionChange()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-amber-500">
+                                        <option value="">Division</option>
+                                    </select>
                                 </div>
-                            </label>
-
-                            <label class="p-3 rounded-xl border border-slate-200 bg-slate-50/80 flex items-center gap-2.5 cursor-pointer transition hover:bg-sky-50/50 has-[:checked]:border-sky-500 has-[:checked]:bg-sky-50/80 shadow-2xs">
-                                <input type="radio" name="signup-role" value="authority" onchange="toggleCrewGeoFields(false)" class="accent-sky-600 w-4 h-4">
-                                <div class="min-w-0">
-                                    <div class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5 truncate">
-                                        <i data-lucide="shield-check" class="w-4 h-4 text-sky-600 shrink-0"></i>
-                                        <span id="lbl-role-auth-title">Authority</span>
-                                    </div>
-                                    <div class="text-[11px] text-slate-500 truncate" id="lbl-role-auth-desc">Road & Highway Dept</div>
+                                <div>
+                                    <select id="signup-district" onchange="onSignUpDistrictChange()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-amber-500">
+                                        <option value="">District</option>
+                                    </select>
                                 </div>
-                            </label>
-                        </div>
-                    </div>
-
-                    <!-- Full Name & Phone -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-name">Full Name</label>
-                            <input type="text" id="signup-name" name="new_full_name" required placeholder="e.g. Engr. Asaduzzaman"
-                                   autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other"
-                                   class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-phone">Phone Number</label>
-                            <input type="text" id="signup-phone" name="new_phone_num" placeholder="+880 1712-345678"
-                                   autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other"
-                                   class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
-                        </div>
-                    </div>
-
-                    <!-- Email & Team Name -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-email">Email Address</label>
-                            <input type="email" id="signup-email" name="new_email_addr" required placeholder="name@amarpath.gov.bd"
-                                   autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other"
-                                   class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-team">Team / Unit Name</label>
-                            <input type="text" id="signup-team" name="new_team_title" placeholder="e.g. Quick Patch Unit 1"
-                                   autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other"
-                                   class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
-                        </div>
-                    </div>
-
-                    <!-- Cascading Jurisdiction (Division -> District -> Upazilla) -->
-                    <div id="crew-geo-section" class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-2">
-                        <div class="text-xs font-bold text-amber-900 flex items-center gap-1.5" id="lbl-geo-jurisdiction">
-                            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-amber-600"></i>
-                            <span>Assigned Jurisdiction (Upazilla)</span>
+                                <div>
+                                    <select id="signup-upazilla" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-amber-500">
+                                        <option value="">Upazilla</option>
+                                    </select>
+                                </div>
+                            </div>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <select id="signup-division" onchange="onSignUpDivisionChange()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-amber-500">
-                                    <option value="">Division</option>
-                                </select>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-pwd">Password</label>
+                                <div class="relative">
+                                    <input type="password" id="signup-password" name="new_sec_pwd" required placeholder="Min 6 characters"
+                                           autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true"
+                                           class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
+                                    <button type="button" onclick="togglePasswordVisibility('signup-password', this)"
+                                            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
+                                            aria-label="Toggle password visibility">
+                                        <i data-lucide="eye" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
                             </div>
                             <div>
-                                <select id="signup-district" onchange="onSignUpDistrictChange()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-amber-500">
-                                    <option value="">District</option>
-                                </select>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-cpwd">Confirm Password</label>
+                                <div class="relative">
+                                    <input type="password" id="signup-cpassword" name="new_sec_cpwd" required placeholder="Repeat password"
+                                           autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true"
+                                           class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
+                                    <button type="button" onclick="togglePasswordVisibility('signup-cpassword', this)"
+                                            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
+                                            aria-label="Toggle password visibility">
+                                        <i data-lucide="eye" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
                             </div>
-                            <div>
-                                <select id="signup-upazilla" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-amber-500">
-                                    <option value="">Upazilla</option>
-                                </select>
-                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2.5">
+                            <button type="button" onclick="goToSignUpStep(2)"
+                                    class="px-4 py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer text-sm border border-slate-200 shrink-0">
+                                <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                                <span>Back</span>
+                            </button>
+                            <button type="submit" id="btn-submit-signup"
+                                    class="flex-1 py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-sm sm:text-base">
+                                <i data-lucide="user-check" class="w-4 h-4"></i>
+                                <span id="txt-submit-signup">Register Account & Proceed to Sign In</span>
+                            </button>
                         </div>
                     </div>
-
-                    <!-- Password & Confirm Password with Visibility Toggle -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-pwd">Password</label>
-                            <div class="relative">
-                                <input type="password" id="signup-password" name="new_sec_pwd" required placeholder="Min 6 characters"
-                                       autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true"
-                                       class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
-                                <button type="button" onclick="togglePasswordVisibility('signup-password', this)"
-                                        class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
-                                        aria-label="Toggle password visibility">
-                                    <i data-lucide="eye" class="w-4 h-4"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-cpwd">Confirm Password</label>
-                            <div class="relative">
-                                <input type="password" id="signup-cpassword" name="new_sec_cpwd" required placeholder="Repeat password"
-                                       autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true"
-                                       class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
-                                <button type="button" onclick="togglePasswordVisibility('signup-cpassword', this)"
-                                        class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
-                                        aria-label="Toggle password visibility">
-                                    <i data-lucide="eye" class="w-4 h-4"></i>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Sign Up Submit Button -->
-                    <button type="submit" id="btn-submit-signup"
-                            class="w-full py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-sm sm:text-base mt-2">
-                        <i data-lucide="user-check" class="w-4 h-4"></i>
-                        <span id="txt-submit-signup">Register Account & Proceed to Sign In</span>
-                    </button>
 
                     <!-- Already Signed Up Callout -->
                     <div class="text-center pt-3 border-t border-slate-100 text-xs sm:text-sm text-slate-600">
@@ -347,11 +389,6 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
         </div>
     </main>
 
-    <!-- Compact Civic Footer -->
-    <footer class="bg-white border-t border-slate-200/90 py-3 px-4 text-center text-xs text-slate-500 shrink-0">
-        <p>&copy; <?= date('Y') ?> SorokSurokkha &bull; Bangladesh Road & Highway Management Portal &bull; Multi-Role DSS</p>
-    </footer>
-
     <!-- Pass Geo Hierarchy to JS -->
     <script>
         const GEO_HIERARCHY = <?= json_encode($geoHierarchy, JSON_UNESCAPED_UNICODE) ?>;
@@ -388,11 +425,49 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             lucide.createIcons();
             applyLoginLanguage(currentAppLang);
             clearSignupForm();
-            // Default to Sign Up view as requested
-            showSignUpView();
+            const urlView = new URLSearchParams(window.location.search).get('view');
+            if (urlView === 'signin') {
+                showSignInView();
+            } else {
+                showSignUpView();
+            }
             setTimeout(clearSignupForm, 100);
             setTimeout(clearSignupForm, 400);
         });
+
+        function goToSignUpStep(step) {
+            if (step === 3) {
+                const nameEl = document.getElementById('signup-name');
+                const emailEl = document.getElementById('signup-email');
+                if (nameEl && !nameEl.value.trim()) {
+                    nameEl.reportValidity();
+                    return;
+                }
+                if (emailEl && (!emailEl.value.trim() || !emailEl.checkValidity())) {
+                    emailEl.reportValidity();
+                    return;
+                }
+            }
+            [1, 2, 3].forEach((s) => {
+                const panel = document.getElementById(`signup-step-${s}`);
+                const ind = document.getElementById(`step-ind-${s}`);
+                if (panel) panel.classList.toggle('hidden', s !== step);
+                if (ind) {
+                    const num = ind.querySelector('span:first-child');
+                    if (s === step) {
+                        ind.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold';
+                        if (num) num.className = 'w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[11px] shrink-0';
+                    } else if (s < step) {
+                        ind.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50/50 border border-emerald-200/70 text-emerald-700 text-xs font-semibold';
+                        if (num) num.className = 'w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[11px] shrink-0';
+                    } else {
+                        ind.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-xs font-semibold';
+                        if (num) num.className = 'w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] shrink-0';
+                    }
+                }
+            });
+            lucide.createIcons();
+        }
 
         // Switch to Sign Up View
         function showSignUpView() {
@@ -400,6 +475,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             document.getElementById('view-signin').classList.add('hidden');
             document.getElementById('auth-alert').classList.add('hidden');
             clearSignupForm();
+            goToSignUpStep(1);
             lucide.createIcons();
         }
 
