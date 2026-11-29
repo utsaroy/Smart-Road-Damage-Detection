@@ -88,7 +88,7 @@ $crewId = $currentUser['id'] ?? 'USR-CREW-001';
             <div class="sidebar-header flex items-center justify-between px-2 mb-5">
                 <div class="sidebar-header-brand flex items-center gap-2.5 min-w-0">
                     <div class="sidebar-brand-text flex flex-col min-w-0">
-                        <h1 id="crew-view-title" class="text-sm font-extrabold text-slate-900 tracking-tight truncate">Crew Dashboard</h1>
+                        <h1 id="crew-view-title" class="text-sm font-extrabold text-slate-900 tracking-tight truncate" data-i18n="nav_crew_portal">Crew Dashboard</h1>
                     </div>
                 </div>
                 <button type="button" onclick="toggleCrewSidebarCollapse()" title="Toggle Sidebar"
@@ -178,12 +178,16 @@ $crewId = $currentUser['id'] ?? 'USR-CREW-001';
         <!-- Sidebar Footer: Crew Profile -->
         <div class="border-t border-slate-200/90 p-3">
             <div class="flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white/80 border border-slate-200/80">
-                <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs shrink-0">
-                    <?= strtoupper(substr($crewName, 0, 1)) ?>
+                <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+                    <?php if (!empty($currentUser['avatar_url'])): ?>
+                        <img src="<?= htmlspecialchars($currentUser['avatar_url']) ?>" alt="Avatar" class="w-full h-full object-cover">
+                    <?php else: ?>
+                        <?= strtoupper(substr($crewName, 0, 1)) ?>
+                    <?php endif; ?>
                 </div>
                 <div class="sidebar-user-meta flex flex-col min-w-0">
                     <span class="text-xs font-bold text-slate-800 truncate"><?= htmlspecialchars($crewName) ?></span>
-                    <span class="text-[10px] text-slate-400 font-semibold truncate"><?= htmlspecialchars($crewUpazilla) ?></span>
+                    <span id="crew-sidebar-upazilla" class="text-[10px] text-slate-400 font-semibold truncate"><?= htmlspecialchars($crewUpazilla) ?></span>
                 </div>
             </div>
         </div>
@@ -202,7 +206,7 @@ $crewId = $currentUser['id'] ?? 'USR-CREW-001';
                     <img src="assets/images/logo.png" alt="Sorok Surokkha Logo" class="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white p-1 border border-slate-200 shadow-2xs shrink-0">
                     <div class="flex flex-col min-w-0">
                         <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
-                            <span class="text-xl sm:text-2xl font-black text-slate-900 leading-normal pr-0.5" data-i18n="app_title">Sorok Surokkha</span>
+                            <span class="text-xl sm:text-2xl font-black text-slate-900 leading-normal pr-1.5" data-i18n="app_title">Sorok Surokkha</span>
                             <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 shrink-0" id="badge-crew-title">Construction Crew</span>
                         </div>
                         <span class="text-xs sm:text-sm text-slate-500 font-medium hidden sm:block mt-0.5"><?= htmlspecialchars($crewTeam) ?> &bull; <?= htmlspecialchars($crewUpazilla) ?></span>
@@ -232,7 +236,7 @@ $crewId = $currentUser['id'] ?? 'USR-CREW-001';
         </header>
 
         <!-- Main Content Area -->
-        <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full space-y-6">
+        <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex-1 w-full space-y-5">
 
             <!-- Overview View: Scope + KPI Summary + Quick Navigation -->
             <div data-crew-view="overview" class="space-y-6">
@@ -285,50 +289,50 @@ $crewId = $currentUser['id'] ?? 'USR-CREW-001';
         <!-- KPI SUMMARY CARDS -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <!-- 1. My Assigned Tasks -->
-            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm flex items-center justify-between">
+            <div class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
                 <div>
-                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500" id="kpi-title-assigned">My Assigned Tasks</span>
-                    <div class="text-2xl sm:text-3xl font-black text-slate-900 mt-1" id="kpi-my-assigned">0</div>
-                    <span class="text-[11px] text-amber-600 font-semibold" id="kpi-sub-assigned">Active Work Orders</span>
+                    <span class="text-sm font-bold uppercase tracking-wider text-slate-500 block" id="kpi-title-assigned">My Assigned Tasks</span>
+                    <div class="text-3xl sm:text-4xl font-black text-slate-900 mt-1.5" id="kpi-my-assigned">0</div>
+                    <span class="text-xs sm:text-sm text-amber-600 font-semibold block mt-0.5" id="kpi-sub-assigned">Active Work Orders</span>
                 </div>
-                <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 border border-amber-200">
-                    <i data-lucide="hard-hat" class="w-6 h-6"></i>
+                <div class="w-14 h-14 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 border border-amber-200">
+                    <i data-lucide="hard-hat" class="w-7 h-7"></i>
                 </div>
             </div>
 
             <!-- 2. Under Repair -->
-            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm flex items-center justify-between">
+            <div class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
                 <div>
-                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500" id="kpi-title-in-repair">Under Repair</span>
-                    <div class="text-2xl sm:text-3xl font-black text-sky-600 mt-1" id="kpi-under-repair">0</div>
-                    <span class="text-[11px] text-sky-600 font-semibold" id="kpi-sub-repair">Work In Progress</span>
+                    <span class="text-sm font-bold uppercase tracking-wider text-slate-500 block" id="kpi-title-in-repair">Under Repair</span>
+                    <div class="text-3xl sm:text-4xl font-black text-sky-600 mt-1.5" id="kpi-under-repair">0</div>
+                    <span class="text-xs sm:text-sm text-sky-600 font-semibold block mt-0.5" id="kpi-sub-repair">Work In Progress</span>
                 </div>
-                <div class="w-12 h-12 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0 border border-sky-200">
-                    <i data-lucide="wrench" class="w-6 h-6"></i>
+                <div class="w-14 h-14 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0 border border-sky-200">
+                    <i data-lucide="wrench" class="w-7 h-7"></i>
                 </div>
             </div>
 
             <!-- 3. Completed / Resolved -->
-            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm flex items-center justify-between">
+            <div class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
                 <div>
-                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500" id="kpi-title-completed">Repaired & Resolved</span>
-                    <div class="text-2xl sm:text-3xl font-black text-emerald-600 mt-1" id="kpi-completed">0</div>
-                    <span class="text-[11px] text-emerald-600 font-semibold" id="kpi-sub-completed">Traffic Restored</span>
+                    <span class="text-sm font-bold uppercase tracking-wider text-slate-500 block" id="kpi-title-completed">Repaired & Resolved</span>
+                    <div class="text-3xl sm:text-4xl font-black text-emerald-600 mt-1.5" id="kpi-completed">0</div>
+                    <span class="text-xs sm:text-sm text-emerald-600 font-semibold block mt-0.5" id="kpi-sub-completed">Traffic Restored</span>
                 </div>
-                <div class="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-200">
-                    <i data-lucide="check-circle" class="w-6 h-6"></i>
+                <div class="w-14 h-14 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-200">
+                    <i data-lucide="check-circle" class="w-7 h-7"></i>
                 </div>
             </div>
 
             <!-- 4. Critical Hazards -->
-            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm flex items-center justify-between">
+            <div class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
                 <div>
-                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500" id="kpi-title-critical">Critical Severity</span>
-                    <div class="text-2xl sm:text-3xl font-black text-rose-600 mt-1" id="kpi-critical">0</div>
-                    <span class="text-[11px] text-rose-600 font-semibold" id="kpi-sub-critical">Urgent Safety Hazard</span>
+                    <span class="text-sm font-bold uppercase tracking-wider text-slate-500 block" id="kpi-title-critical">Critical Severity</span>
+                    <div class="text-3xl sm:text-4xl font-black text-rose-600 mt-1.5" id="kpi-critical">0</div>
+                    <span class="text-xs sm:text-sm text-rose-600 font-semibold block mt-0.5" id="kpi-sub-critical">Urgent Safety Hazard</span>
                 </div>
-                <div class="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-200">
-                    <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                <div class="w-14 h-14 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-200">
+                    <i data-lucide="alert-triangle" class="w-7 h-7"></i>
                 </div>
             </div>
         </div>
@@ -370,9 +374,6 @@ $crewId = $currentUser['id'] ?? 'USR-CREW-001';
                 </div>
             </div>
         </section>
-
-        <!-- Upazilla Pothole Density Wave Graph -->
-        <div id="crew-upazilla-density-wave"></div>
         </div><!-- End Overview View -->
 
         <!-- ROAD REPAIR TASKS & POTHOLE RECORDS TABLE -->
@@ -526,8 +527,8 @@ $crewId = $currentUser['id'] ?? 'USR-CREW-001';
         </section>
 
         <!-- CREW GEO ANALYTICS & UPAZILLA DENSITY GRAPH SECTION -->
-        <section data-crew-view="analytics" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-5">
-            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <section data-crew-view="analytics" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3.5">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div class="flex items-center gap-2.5">
                     <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-200">
                         <i data-lucide="line-chart" class="w-5 h-5"></i>
@@ -587,65 +588,106 @@ $crewId = $currentUser['id'] ?? 'USR-CREW-001';
         </section>
 
         <!-- CREW PROFILE & ACCOUNT SETTINGS SECTION -->
-        <section data-crew-view="profile" class="hidden bg-white border border-slate-200/90 rounded-2xl p-6 shadow-sm space-y-6">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+        <section data-crew-view="profile" class="hidden bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3.5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div class="flex items-center gap-3.5">
-                    <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-black text-lg border border-amber-200">
-                        <?= strtoupper(substr($crewName, 0, 1)) ?>
+                    <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-black text-lg border border-amber-200 overflow-hidden shrink-0">
+                        <?php if (!empty($currentUser['avatar_url'])): ?>
+                            <img src="<?= htmlspecialchars($currentUser['avatar_url']) ?>" alt="Profile Picture" class="w-full h-full object-cover">
+                        <?php else: ?>
+                            <?= strtoupper(substr($crewName, 0, 1)) ?>
+                        <?php endif; ?>
                     </div>
                     <div>
-                        <h2 class="text-lg font-bold text-slate-900" data-i18n="profile_title">My Account Profile</h2>
-                        <p class="text-xs text-slate-500" data-i18n="profile_subtitle">View and update your registered field crew information</p>
+                        <h2 class="text-lg sm:text-xl font-bold text-slate-900" data-i18n="profile_title">My Account Profile</h2>
+                        <p class="text-xs sm:text-sm text-slate-500" data-i18n="profile_subtitle">View and update your registered field crew information</p>
                     </div>
                 </div>
-                <span class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+                <span class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200"
+                      data-i18n="<?= $crewRole === 'authority' ? 'role_badge_authority' : 'role_badge_crew' ?>">
                     <?= htmlspecialchars($crewRole) ?>
                 </span>
             </div>
 
-            <form id="crew-profile-form" onsubmit="submitCrewProfileUpdate(event)" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <form id="crew-profile-form" onsubmit="submitCrewProfileUpdate(event)" autocomplete="off" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div class="md:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 p-2.5 px-4 rounded-xl bg-slate-50 border border-slate-200/90">
+                    <div class="flex items-center gap-3.5">
+                        <div id="crew-avatar-preview" class="w-14 h-14 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-black text-lg border border-amber-200 overflow-hidden shrink-0">
+                            <?php if (!empty($currentUser['avatar_url'])): ?>
+                                <img src="<?= htmlspecialchars($currentUser['avatar_url']) ?>" alt="Profile Picture" class="w-full h-full object-cover">
+                            <?php else: ?>
+                                <?= strtoupper(substr($crewName, 0, 1)) ?>
+                            <?php endif; ?>
+                        </div>
+                        <div>
+                            <div class="text-sm font-bold text-slate-800" data-i18n="profile_avatar_title">Profile Picture</div>
+                            <div class="text-xs text-slate-500 mt-0.5" data-i18n="profile_avatar_hint">JPG, PNG, WebP or GIF (max 3MB)</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <input type="hidden" id="crew-remove-avatar" name="remove_avatar" value="0">
+                        <input type="file" id="crew-avatar-input" name="avatar" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden"
+                               onchange="previewProfileAvatar(this, 'crew-avatar-preview', 'crew-remove-avatar')">
+                        <label for="crew-avatar-input" class="px-4 py-2 rounded-xl bg-white hover:bg-amber-50 text-amber-700 border border-amber-200 text-xs sm:text-sm font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs">
+                            <i data-lucide="camera" class="w-4 h-4"></i>
+                            <span data-i18n="<?= !empty($currentUser['avatar_url']) ? 'profile_avatar_change' : 'profile_avatar_upload' ?>"><?= !empty($currentUser['avatar_url']) ? 'Change Photo' : 'Upload Photo' ?></span>
+                        </label>
+                        <button type="button" onclick="clearProfileAvatarPreview('crew-avatar-input', 'crew-avatar-preview', 'crew-remove-avatar', '<?= htmlspecialchars(strtoupper(substr($crewName, 0, 1))) ?>')"
+                                class="px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 hover:border-rose-200 text-xs sm:text-sm font-bold transition cursor-pointer" data-i18n="profile_avatar_remove">
+                            Remove
+                        </button>
+                    </div>
+                </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_name">Full Name</label>
+                    <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_name">Full Name</label>
                     <input type="text" name="name" required value="<?= htmlspecialchars($crewName) ?>"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_email">Email Address</label>
+                    <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_email">Email Address</label>
                     <input type="email" readonly value="<?= htmlspecialchars($currentUser['email'] ?? '') ?>"
-                           class="w-full bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed">
+                           class="w-full bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-500 cursor-not-allowed">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_team">Team Name</label>
+                    <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_team">Team Name</label>
                     <input type="text" name="team_name" value="<?= htmlspecialchars($crewTeam) ?>"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_phone">Phone Number</label>
+                    <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_phone">Phone Number</label>
                     <input type="text" name="phone" value="<?= htmlspecialchars($currentUser['phone'] ?? '') ?>"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_division">Division</label>
+                    <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_division">Division</label>
                     <input type="text" name="division" value="<?= htmlspecialchars($crewDivision) ?>"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_district">District</label>
+                    <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_district">District</label>
                     <input type="text" name="district" value="<?= htmlspecialchars($crewDistrict) ?>"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_upazilla">Upazilla</label>
+                    <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_upazilla">Upazilla</label>
                     <input type="text" name="upazilla" value="<?= htmlspecialchars($crewUpazilla) ?>"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_new_password">New Password (Optional, min 6 chars)</label>
-                    <input type="password" name="new_password" placeholder="Leave blank to keep current password"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
+                <div class="md:col-span-1 lg:col-span-2">
+                    <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_new_password">New Password (Optional, min 6 chars)</label>
+                    <div class="relative">
+                        <input type="text" id="crew-new-password" name="new_password" placeholder="Leave blank to keep current password" data-i18n-placeholder="profile_new_password_placeholder"
+                               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
+                               class="pwd-masked w-full bg-slate-50 border border-slate-200 rounded-xl pl-3.5 pr-11 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
+                        <button type="button" onclick="toggleMaskedPasswordField('crew-new-password', this)"
+                                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
+                                aria-label="Show password">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
                 </div>
-                <div class="md:col-span-2 flex justify-end pt-2 border-t border-slate-100">
-                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold shadow-sm transition cursor-pointer flex items-center gap-2">
+                <div class="md:col-span-2 lg:col-span-3 flex justify-end pt-2.5 border-t border-slate-100">
+                    <button type="submit" class="px-6 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm sm:text-base font-bold shadow-sm transition cursor-pointer flex items-center gap-2">
                         <i data-lucide="save" class="w-4 h-4"></i>
                         <span data-i18n="profile_btn_save">Save Profile Changes</span>
                     </button>

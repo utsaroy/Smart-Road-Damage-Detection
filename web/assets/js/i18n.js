@@ -56,7 +56,15 @@ const APP_TRANSLATIONS = {
         profile_district: "District",
         profile_upazilla: "Upazilla",
         profile_new_password: "New Password (Optional, min 6 chars)",
+        profile_new_password_placeholder: "Leave blank to keep current password",
         profile_btn_save: "Save Profile Changes",
+        profile_avatar_title: "Profile Picture",
+        profile_avatar_hint: "JPG, PNG, WebP or GIF (max 3MB)",
+        profile_avatar_upload: "Upload Photo",
+        profile_avatar_change: "Change Photo",
+        profile_avatar_remove: "Remove",
+        role_badge_crew: "CREW",
+        role_badge_authority: "AUTHORITY",
         vote_confirmations: "Confirmations",
         vote_repair_votes: "Repair Votes",
         vote_priority: "Priority:",
@@ -308,7 +316,15 @@ const APP_TRANSLATIONS = {
         profile_district: "জেলা",
         profile_upazilla: "উপজেলা",
         profile_new_password: "নতুন পাসওয়ার্ড (ঐচ্ছিক, কমপক্ষে ৬ অক্ষর)",
+        profile_new_password_placeholder: "বর্তমান পাসওয়ার্ড রাখতে চাইলে খালি রাখুন",
         profile_btn_save: "প্রোফাইল পরিবর্তন সংরক্ষণ করুন",
+        profile_avatar_title: "প্রোফাইল ছবি",
+        profile_avatar_hint: "জেপিজি, পিএনজি, ওয়েবপি বা জিআইএফ (সর্বোচ্চ ৩ মেগাবাইট)",
+        profile_avatar_upload: "ছবি আপলোড করুন",
+        profile_avatar_change: "ছবি পরিবর্তন করুন",
+        profile_avatar_remove: "মুছে ফেলুন",
+        role_badge_crew: "মেরামত কর্মী",
+        role_badge_authority: "সড়ক কর্তৃপক্ষ",
         vote_confirmations: "নিশ্চিতকরণ",
         vote_repair_votes: "মেরামত ভোট",
         vote_priority: "অগ্রাধিকার:",
@@ -994,6 +1010,17 @@ const GEO_TRANSLATIONS = {
 // Active language state, defaults to stored preference or 'en'
 let currentAppLang = localStorage.getItem('sorok_lang') || 'en';
 
+// Prevent English FOUC (flash of untranslated content) on initial load when Bangla is active
+if (currentAppLang === 'bn') {
+    document.documentElement.lang = 'bn';
+    document.documentElement.classList.add('i18n-loading');
+    const antiFlashStyle = document.createElement('style');
+    antiFlashStyle.id = 'i18n-anti-flash';
+    antiFlashStyle.textContent = 'html.i18n-loading body { opacity: 0 !important; }';
+    (document.head || document.documentElement).appendChild(antiFlashStyle);
+    setTimeout(() => document.documentElement.classList.remove('i18n-loading'), 1000);
+}
+
 /**
  * Translate a key into the active language
  */
@@ -1222,7 +1249,120 @@ function applyTranslationsToDOM() {
 
 // Auto-initialize when document is loaded
 document.addEventListener('DOMContentLoaded', () => {
+    if (!(typeof CSS !== 'undefined' && CSS.supports && CSS.supports('-webkit-text-security', 'disc'))) {
+        document.querySelectorAll('.pwd-masked').forEach(el => { el.type = 'password'; });
+    }
     document.documentElement.lang = currentAppLang;
     updateSwitcherButtonsUI();
     applyTranslationsToDOM();
+    // Reveal body only after all DOMContentLoaded page-level language handlers have run
+    setTimeout(() => {
+        document.documentElement.classList.remove('i18n-loading');
+    }, 0);
 });
+
+/**
+ * Toggle visibility for masked password inputs (.pwd-masked) without triggering browser password popups.
+ */
+function toggleMaskedPasswordField(fieldId, btn) {
+    const field = document.getElementById(fieldId);
+    if (!field) return;
+    const supportsTextSecurity = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('-webkit-text-security', 'disc');
+    let isMasked;
+    if (supportsTextSecurity) {
+        isMasked = field.classList.contains('pwd-masked');
+        field.classList.toggle('pwd-masked', !isMasked);
+    } else {
+        isMasked = field.type === 'password';
+        field.type = isMasked ? 'text' : 'password';
+    }
+    if (btn) {
+        btn.innerHTML = `<i data-lucide="${isMasked ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        btn.setAttribute('aria-label', isMasked ? 'Hide password' : 'Show password');
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+}
+
+/**
+ * Live preview when user selects or removes a profile picture.
+ */
+function previewProfileAvatar(input, previewId, removeInputId) {
+    const file = input && input.files && input.files[0];
+    const previewEl = document.getElementById(previewId);
+    const removeEl = document.getElementById(removeInputId);
+    if (!file || !previewEl) return;
+    if (removeEl) removeEl.value = '0';
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        previewEl.innerHTML = `<img src="${ev.target.result}" alt="Profile Preview" class="w-full h-full object-cover">`;
+    };
+    reader.readAsDataURL(file);
+}
+
+function clearProfileAvatarPreview(fileInputId, previewId, removeInputId, fallbackInitial) {
+    const fileEl = document.getElementById(fileInputId);
+    const previewEl = document.getElementById(previewId);
+    const removeEl = document.getElementById(removeInputId);
+    if (fileEl) fileEl.value = '';
+    if (removeEl) removeEl.value = '1';
+    if (previewEl) previewEl.textContent = fallbackInitial || 'U';
+}
+
+/**
+ * Centered, light-themed logout confirmation modal shared by both dashboards.
+ */
+function showLogoutConfirmModal(onConfirm) {
+    const isBn = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn');
+    const existing = document.getElementById('custom-logout-modal');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'custom-logout-modal';
+    overlay.className = 'fixed inset-0 z-[2000] bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4';
+    overlay.innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-sm p-5 text-slate-800 space-y-4">
+            <div class="flex items-start gap-3">
+                <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-base font-bold text-slate-900">${isBn ? 'লগআউট নিশ্চিত করুন' : 'Confirm Sign Out'}</h3>
+                    <p class="text-xs sm:text-sm text-slate-600 mt-1">${isBn ? 'আপনি কি ড্যাশবোর্ড থেকে লগআউট করতে চান?' : 'Are you sure you want to log out of your dashboard?'}</p>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                <button type="button" id="logout-modal-cancel" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
+                    ${isBn ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button type="button" id="logout-modal-confirm" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition cursor-pointer">
+                    ${isBn ? 'লগআউট' : 'Sign Out'}
+                </button>
+            </div>
+        </div>
+    `;
+
+    const closeModal = () => {
+        document.removeEventListener('keydown', onKeyDown);
+        overlay.remove();
+    };
+    const onKeyDown = (ev) => {
+        if (ev.key === 'Escape') closeModal();
+    };
+
+    overlay.addEventListener('click', (ev) => {
+        if (ev.target === overlay) closeModal();
+    });
+    document.addEventListener('keydown', onKeyDown);
+    document.body.appendChild(overlay);
+
+    const cancelBtn = document.getElementById('logout-modal-cancel');
+    const confirmBtn = document.getElementById('logout-modal-confirm');
+    if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+    if (confirmBtn) {
+        confirmBtn.addEventListener('click', () => {
+            confirmBtn.disabled = true;
+            closeModal();
+            if (typeof onConfirm === 'function') onConfirm();
+        });
+    }
+}

@@ -171,15 +171,17 @@ function switchCrewView(view, subParam) {
     // Update top bar title
     const titleEl = document.getElementById('crew-view-title');
     if (titleEl) {
-        const titles = {
-            overview: 'Crew Dashboard',
-            profile: typeof t === 'function' ? t('nav_profile') : 'Profile',
-            map: 'Live GIS Road Hazard Map',
-            tasks: 'Road Repair Tasks',
-            crews: 'Peer Field Crews',
-            analytics: typeof t === 'function' ? t('sidebar_upazilla_density') : 'Upazilla Density'
+        const titleKeys = {
+            overview: 'nav_crew_portal',
+            profile: 'nav_profile',
+            map: 'nav_crew_portal',
+            tasks: 'sidebar_repair_tasks',
+            crews: 'sidebar_peer_crews',
+            analytics: 'sidebar_upazilla_density'
         };
-        titleEl.textContent = titles[view] || 'Crew Dashboard';
+        const key = titleKeys[view] || 'nav_crew_portal';
+        titleEl.setAttribute('data-i18n', key);
+        titleEl.textContent = typeof t === 'function' ? t(key) : 'Crew Dashboard';
     }
 
     if (view === 'analytics' && typeof renderCrewAnalyticsSegment === 'function') {

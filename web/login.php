@@ -70,7 +70,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 <img src="assets/images/logo.png" alt="SorokSurokkha Logo" class="w-11 h-11 sm:w-12 sm:h-12 object-contain drop-shadow-2xs">
                 <div>
                     <div class="flex items-center gap-2">
-                        <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight" data-i18n="app_title">Sorok Surokkha</span>
+                        <span class="text-xl sm:text-2xl font-black text-slate-900 leading-normal pr-1.5" data-i18n="app_title">Sorok Surokkha</span>
                     </div>
                     <p class="text-xs text-slate-500 font-medium hidden sm:block mt-0.5" data-i18n="app_subtitle">Smart Road Hazard & Construction Crew Management</p>
                 </div>
@@ -92,77 +92,77 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
 
     <!-- Main Content Area: Centered Card (Whitish Aesthetic, Comfortable Sizing) -->
     <main class="flex-1 flex items-center justify-center p-4 sm:p-6 my-auto">
-        <div class="w-full max-w-xl bg-white border border-slate-200/90 rounded-2xl shadow-xl shadow-slate-200/60 p-6 sm:p-8">
+        <div class="w-full max-w-2xl bg-white border border-slate-200/90 rounded-2xl shadow-xl shadow-slate-200/60 p-7 sm:p-9">
 
             <!-- Dynamic Alert / Notification Banner -->
-            <div id="auth-alert" class="hidden mb-4 p-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2.5 border"></div>
+            <div id="auth-alert" class="hidden mb-4 p-3 rounded-xl text-sm font-semibold flex items-center gap-2.5 border"></div>
 
             <!-- ================= VIEW 1: SIGN UP (DEFAULT INITIAL STEP) ================= -->
             <div id="view-signup">
                 <!-- Card Header -->
-                <div class="flex items-center gap-3 mb-5 pb-3 border-b border-slate-100">
-                    <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200 shrink-0 shadow-2xs">
-                        <i data-lucide="user-plus" class="w-5 h-5"></i>
+                <div class="flex items-center gap-3.5 mb-5 pb-3.5 border-b border-slate-100">
+                    <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200 shrink-0 shadow-2xs">
+                        <i data-lucide="user-plus" class="w-6 h-6"></i>
                     </div>
                     <div>
-                        <h2 class="text-lg sm:text-xl font-bold text-slate-900" id="card-heading-signup">Register New Account</h2>
-                        <p class="text-xs text-slate-500" id="card-subheading-signup">Sign up first to create your credentials, then sign in to enter dashboard</p>
+                        <h2 class="text-xl sm:text-2xl font-bold text-slate-900" id="card-heading-signup">Register New Account</h2>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5" id="card-subheading-signup">Sign up first to create your credentials, then sign in to enter dashboard</p>
                     </div>
                 </div>
 
-                <form id="form-signup" onsubmit="handleSignUp(event)" class="space-y-4" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+                <form id="form-signup" onsubmit="handleSignUp(event)" class="space-y-5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
 
                     <!-- 3-Step Progress Indicator -->
-                    <div class="grid grid-cols-3 gap-2 pb-2 border-b border-slate-100">
-                        <div id="step-ind-1" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-                            <span class="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[11px] shrink-0">1</span>
-                            <span class="truncate">Role</span>
+                    <div class="grid grid-cols-3 gap-2.5 pb-2.5 border-b border-slate-100">
+                        <div id="step-ind-1" class="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold">
+                            <span class="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs shrink-0">1</span>
+                            <span class="truncate" id="lbl-step-1">Role</span>
                         </div>
-                        <div id="step-ind-2" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-xs font-semibold">
-                            <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] shrink-0">2</span>
-                            <span class="truncate">Details</span>
+                        <div id="step-ind-2" class="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-sm font-semibold">
+                            <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs shrink-0">2</span>
+                            <span class="truncate" id="lbl-step-2">Details</span>
                         </div>
-                        <div id="step-ind-3" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-xs font-semibold">
-                            <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] shrink-0">3</span>
-                            <span class="truncate">Security</span>
+                        <div id="step-ind-3" class="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-sm font-semibold">
+                            <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs shrink-0">3</span>
+                            <span class="truncate" id="lbl-step-3">Security</span>
                         </div>
                     </div>
 
                     <!-- STEP 1: Role Selection -->
-                    <div id="signup-step-1" class="space-y-4">
+                    <div id="signup-step-1" class="space-y-5">
                         <div>
-                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2" id="lbl-role-select">
+                            <label class="block text-sm font-bold uppercase tracking-wider text-slate-600 mb-2.5" id="lbl-role-select">
                                 Select Account Role
                             </label>
-                            <div class="grid grid-cols-2 gap-3">
-                                <label class="p-3 rounded-xl border border-amber-300 bg-amber-50/60 flex items-center gap-2.5 cursor-pointer transition hover:bg-amber-50 has-[:checked]:border-amber-500 has-[:checked]:bg-amber-100/70 shadow-2xs">
-                                    <input type="radio" name="signup-role" value="crew" checked onchange="toggleCrewGeoFields(true)" class="accent-amber-600 w-4 h-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <label class="p-4 rounded-xl border border-amber-300 bg-amber-50/60 flex items-center gap-3 cursor-pointer transition hover:bg-amber-50 has-[:checked]:border-amber-500 has-[:checked]:bg-amber-100/70 shadow-2xs">
+                                    <input type="radio" name="signup-role" value="crew" checked onchange="toggleCrewGeoFields(true)" class="accent-amber-600 w-4.5 h-4.5 shrink-0">
                                     <div class="min-w-0">
-                                        <div class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5 truncate">
-                                            <i data-lucide="hard-hat" class="w-4 h-4 text-amber-600 shrink-0"></i>
+                                        <div class="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5 truncate">
+                                            <i data-lucide="hard-hat" class="w-4.5 h-4.5 text-amber-600 shrink-0"></i>
                                             <span id="lbl-role-crew-title">Crew Member</span>
                                         </div>
-                                        <div class="text-[11px] text-slate-500 truncate" id="lbl-role-crew-desc">Road Repair Field Team</div>
+                                        <div class="text-xs sm:text-sm text-slate-500 truncate mt-0.5" id="lbl-role-crew-desc">Road Repair Field Team</div>
                                     </div>
                                 </label>
 
-                                <label class="p-3 rounded-xl border border-slate-200 bg-slate-50/80 flex items-center gap-2.5 cursor-pointer transition hover:bg-sky-50/50 has-[:checked]:border-sky-500 has-[:checked]:bg-sky-50/80 shadow-2xs">
-                                    <input type="radio" name="signup-role" value="authority" onchange="toggleCrewGeoFields(false)" class="accent-sky-600 w-4 h-4">
+                                <label class="p-4 rounded-xl border border-slate-200 bg-slate-50/80 flex items-center gap-3 cursor-pointer transition hover:bg-sky-50/50 has-[:checked]:border-sky-500 has-[:checked]:bg-sky-50/80 shadow-2xs">
+                                    <input type="radio" name="signup-role" value="authority" onchange="toggleCrewGeoFields(false)" class="accent-sky-600 w-4.5 h-4.5 shrink-0">
                                     <div class="min-w-0">
-                                        <div class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5 truncate">
-                                            <i data-lucide="shield-check" class="w-4 h-4 text-sky-600 shrink-0"></i>
+                                        <div class="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5 truncate">
+                                            <i data-lucide="shield-check" class="w-4.5 h-4.5 text-sky-600 shrink-0"></i>
                                             <span id="lbl-role-auth-title">Authority</span>
                                         </div>
-                                        <div class="text-[11px] text-slate-500 truncate" id="lbl-role-auth-desc">Road & Highway Dept</div>
+                                        <div class="text-xs sm:text-sm text-slate-500 truncate mt-0.5" id="lbl-role-auth-desc">Road & Highway Dept</div>
                                     </div>
                                 </label>
                             </div>
                         </div>
 
                         <button type="button" onclick="goToSignUpStep(2)"
-                                class="w-full py-2.5 sm:py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-sm sm:text-base">
-                            <span>Next Step</span>
-                            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                                class="w-full py-3 sm:py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-base sm:text-lg">
+                            <span id="txt-next-step-1">Next Step</span>
+                            <i data-lucide="arrow-right" class="w-5 h-5"></i>
                         </button>
                     </div>
 
@@ -202,11 +202,11 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                             <button type="button" onclick="goToSignUpStep(1)"
                                     class="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer text-sm border border-slate-200">
                                 <i data-lucide="arrow-left" class="w-4 h-4"></i>
-                                <span>Back</span>
+                                <span id="txt-back-step-2">Back</span>
                             </button>
                             <button type="button" onclick="goToSignUpStep(3)"
                                     class="py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-1.5 transition cursor-pointer text-sm">
-                                <span>Next Step</span>
+                                <span id="txt-next-step-2">Next Step</span>
                                 <i data-lucide="arrow-right" class="w-4 h-4"></i>
                             </button>
                         </div>
@@ -243,9 +243,9 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                             <div>
                                 <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-pwd">Password</label>
                                 <div class="relative">
-                                    <input type="password" id="signup-password" name="new_sec_pwd" required placeholder="Min 6 characters"
-                                           autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true"
-                                           class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
+                                    <input type="text" id="signup-password" name="new_sec_pwd" required placeholder="Min 6 characters"
+                                           autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
+                                           class="pwd-masked w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
                                     <button type="button" onclick="togglePasswordVisibility('signup-password', this)"
                                             class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
                                             aria-label="Toggle password visibility">
@@ -256,9 +256,9 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                             <div>
                                 <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-cpwd">Confirm Password</label>
                                 <div class="relative">
-                                    <input type="password" id="signup-cpassword" name="new_sec_cpwd" required placeholder="Repeat password"
-                                           autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true"
-                                           class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
+                                    <input type="text" id="signup-cpassword" name="new_sec_cpwd" required placeholder="Repeat password"
+                                           autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
+                                           class="pwd-masked w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 transition">
                                     <button type="button" onclick="togglePasswordVisibility('signup-cpassword', this)"
                                             class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
                                             aria-label="Toggle password visibility">
@@ -272,7 +272,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                             <button type="button" onclick="goToSignUpStep(2)"
                                     class="px-4 py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer text-sm border border-slate-200 shrink-0">
                                 <i data-lucide="arrow-left" class="w-4 h-4"></i>
-                                <span>Back</span>
+                                <span id="txt-back-step-3">Back</span>
                             </button>
                             <button type="submit" id="btn-submit-signup"
                                     class="flex-1 py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-sm sm:text-base">
@@ -283,10 +283,10 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                     </div>
 
                     <!-- Already Signed Up Callout -->
-                    <div class="text-center pt-3 border-t border-slate-100 text-xs sm:text-sm text-slate-600">
+                    <div class="text-center pt-3.5 border-t border-slate-100 text-sm sm:text-base text-slate-600">
                         <span id="txt-already-account">Already Signed Up?</span>
                         <button type="button" onclick="showSignInView()"
-                                class="font-extrabold text-sky-700 hover:text-sky-900 underline ml-1 cursor-pointer" id="lnk-switch-signin">
+                                class="font-extrabold text-sky-700 hover:text-sky-900 ml-1 cursor-pointer" id="lnk-switch-signin">
                             Sign In here &rarr;
                         </button>
                     </div>
@@ -296,92 +296,60 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             <!-- ================= VIEW 2: SIGN IN (STEP 2 TO ENTER DASHBOARD) ================= -->
             <div id="view-signin" class="hidden">
                 <!-- Card Header -->
-                <div class="flex items-center gap-3 mb-5 pb-3 border-b border-slate-100">
-                    <div class="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center border border-sky-200 shrink-0 shadow-2xs">
-                        <i data-lucide="log-in" class="w-5 h-5"></i>
+                <div class="flex items-center gap-3.5 mb-6 pb-3.5 border-b border-slate-100">
+                    <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center border border-sky-200 shrink-0 shadow-2xs">
+                        <i data-lucide="log-in" class="w-6 h-6"></i>
                     </div>
                     <div>
-                        <h2 class="text-lg sm:text-xl font-bold text-slate-900" id="card-heading-signin">Sign In to Dashboard</h2>
-                        <p class="text-xs text-slate-500" id="card-subheading-signin">Enter your email and password to enter your dashboard</p>
+                        <h2 class="text-xl sm:text-2xl font-bold text-slate-900" id="card-heading-signin">Sign In to Dashboard</h2>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5" id="card-subheading-signin">Enter your email and password to enter your dashboard</p>
                     </div>
                 </div>
 
-                <form id="form-signin" onsubmit="handleSignIn(event)" class="space-y-4">
+                <form id="form-signin" onsubmit="handleSignIn(event)" class="space-y-5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
                     <div>
-                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5" id="lbl-login-email">
+                        <label class="block text-sm font-bold uppercase tracking-wider text-slate-600 mb-2" id="lbl-login-email">
                             Email Address or Username
                         </label>
                         <div class="relative">
-                            <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                            <i data-lucide="mail" class="w-4.5 h-4.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                             <input type="text" id="signin-email" required
-                                   placeholder="e.g. authority@amarpath.gov.bd or crew.khulna@amarpath.gov.bd"
-                                   class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 transition">
+                                   autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
+                                   placeholder="Enter email or username"
+                                   class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-11 pr-4 py-3 text-base text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 transition">
                         </div>
                     </div>
 
                     <div>
-                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5" id="lbl-login-pwd">
+                        <label class="block text-sm font-bold uppercase tracking-wider text-slate-600 mb-2" id="lbl-login-pwd">
                             Password
                         </label>
                         <div class="relative">
-                            <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                            <input type="password" id="signin-password" required placeholder="••••••••"
-                                   class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 transition">
+                            <i data-lucide="lock" class="w-4.5 h-4.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="signin-password" required placeholder="••••••••"
+                                   autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
+                                   class="pwd-masked w-full bg-slate-50 border border-slate-300 rounded-xl pl-11 pr-11 py-3 text-base text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 transition">
                             <button type="button" onclick="togglePasswordVisibility('signin-password', this)"
-                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
+                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1.5 rounded cursor-pointer transition"
                                     aria-label="Toggle password visibility">
-                                <i data-lucide="eye" class="w-4 h-4"></i>
+                                <i data-lucide="eye" class="w-5 h-5"></i>
                             </button>
                         </div>
                     </div>
 
                     <button type="submit" id="btn-submit-signin"
-                            class="w-full py-2.5 sm:py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-sm sm:text-base mt-2">
-                        <i data-lucide="arrow-right-circle" class="w-4 h-4"></i>
+                            class="w-full py-3 sm:py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-base sm:text-lg mt-2">
+                        <i data-lucide="arrow-right-circle" class="w-5 h-5"></i>
                         <span id="txt-submit-signin">Sign In to Dashboard</span>
                     </button>
 
                     <!-- Need an Account Callout -->
-                    <div class="text-center pt-3 border-t border-slate-100 text-xs sm:text-sm text-slate-600">
+                    <div class="text-center pt-3.5 border-t border-slate-100 text-sm sm:text-base text-slate-600">
                         <span id="txt-no-account">Don't have an account yet?</span>
                         <button type="button" onclick="showSignUpView()"
-                                class="font-extrabold text-emerald-700 hover:text-emerald-900 underline ml-1 cursor-pointer" id="lnk-switch-signup">
+                                class="font-extrabold text-emerald-700 hover:text-emerald-900 ml-1 cursor-pointer" id="lnk-switch-signup">
                             Sign Up first &rarr;
                         </button>
-                    </div>
-
-                    <!-- One-Click Demo Quick Logins (Comfortable Sizing) -->
-                    <div class="pt-3 border-t border-slate-100">
-                        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5 flex items-center gap-1.5" id="txt-quick-demo">
-                            <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-500"></i>
-                            <span>One-Click Demo Access</span>
-                        </p>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            <!-- Authority Quick Login -->
-                            <button type="button" onclick="quickFill('authority@amarpath.gov.bd', 'admin123')"
-                                    class="p-2.5 bg-slate-50 hover:bg-sky-50/50 border border-slate-200 hover:border-sky-300 rounded-xl text-left transition flex items-center gap-2.5 group cursor-pointer shadow-2xs">
-                                <span class="p-2 rounded-lg bg-sky-100 text-sky-700 shrink-0">
-                                    <i data-lucide="shield-check" class="w-4 h-4"></i>
-                                </span>
-                                <div class="min-w-0">
-                                    <div class="text-xs font-bold text-slate-900 truncate" id="lbl-demo-auth-role">Road Authority</div>
-                                    <div class="text-[11px] text-slate-500 truncate">Munem Shahriar</div>
-                                </div>
-                            </button>
-
-                            <!-- Crew Khan Jahan Ali Quick Login -->
-                            <button type="button" onclick="quickFill('crew.khulna@amarpath.gov.bd', 'crew123')"
-                                    class="p-2.5 bg-slate-50 hover:bg-amber-50/50 border border-slate-200 hover:border-amber-300 rounded-xl text-left transition flex items-center gap-2.5 group cursor-pointer shadow-2xs">
-                                <span class="p-2 rounded-lg bg-amber-100 text-amber-700 shrink-0">
-                                    <i data-lucide="hard-hat" class="w-4 h-4"></i>
-                                </span>
-                                <div class="min-w-0">
-                                    <div class="text-xs font-bold text-slate-900 truncate" id="lbl-demo-crew-role">Crew (Khulna)</div>
-                                    <div class="text-[11px] text-slate-500 truncate">Khan Jahan Ali</div>
-                                </div>
-                            </button>
-                        </div>
                     </div>
                 </form>
             </div>
@@ -397,13 +365,21 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
     <!-- Authentication Client Script -->
     <script>
         // Password Visibility Toggle Helper (Show / Hide Password)
+        const SUPPORTS_TEXT_SECURITY = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('-webkit-text-security', 'disc');
+
         function togglePasswordVisibility(fieldId, btn) {
             const field = document.getElementById(fieldId);
             if (!field) return;
-            const isPassword = field.type === 'password';
-            field.type = isPassword ? 'text' : 'password';
-            btn.innerHTML = `<i data-lucide="${isPassword ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
-            btn.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+            let isMasked;
+            if (SUPPORTS_TEXT_SECURITY) {
+                isMasked = field.classList.contains('pwd-masked');
+                field.classList.toggle('pwd-masked', !isMasked);
+            } else {
+                isMasked = field.type === 'password';
+                field.type = isMasked ? 'text' : 'password';
+            }
+            btn.innerHTML = `<i data-lucide="${isMasked ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+            btn.setAttribute('aria-label', isMasked ? 'Hide password' : 'Show password');
             lucide.createIcons();
         }
 
@@ -416,12 +392,15 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 const el = document.getElementById(id);
                 if (el) {
                     el.value = '';
-                    el.setAttribute('autocomplete', id.includes('password') ? 'new-password' : 'off');
+                    el.setAttribute('autocomplete', 'off');
                 }
             });
         }
 
         document.addEventListener('DOMContentLoaded', () => {
+            if (!SUPPORTS_TEXT_SECURITY) {
+                document.querySelectorAll('.pwd-masked').forEach(el => { el.type = 'password'; });
+            }
             lucide.createIcons();
             applyLoginLanguage(currentAppLang);
             clearSignupForm();
@@ -455,14 +434,14 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 if (ind) {
                     const num = ind.querySelector('span:first-child');
                     if (s === step) {
-                        ind.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold';
-                        if (num) num.className = 'w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[11px] shrink-0';
+                        ind.className = 'flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold';
+                        if (num) num.className = 'w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs shrink-0';
                     } else if (s < step) {
-                        ind.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50/50 border border-emerald-200/70 text-emerald-700 text-xs font-semibold';
-                        if (num) num.className = 'w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[11px] shrink-0';
+                        ind.className = 'flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50/50 border border-emerald-200/70 text-emerald-700 text-sm font-semibold';
+                        if (num) num.className = 'w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs shrink-0';
                     } else {
-                        ind.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-xs font-semibold';
-                        if (num) num.className = 'w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] shrink-0';
+                        ind.className = 'flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-sm font-semibold';
+                        if (num) num.className = 'w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs shrink-0';
                     }
                 }
             });
@@ -516,11 +495,18 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             lucide.createIcons();
         }
 
-        // Toggle Geo fields based on role
+        // Keep jurisdiction section visible for both Crew and Authority, styled to match role
         function toggleCrewGeoFields(isCrew) {
             const geoSec = document.getElementById('crew-geo-section');
-            if (geoSec) {
-                geoSec.style.display = isCrew ? 'block' : 'none';
+            const geoLbl = document.getElementById('lbl-geo-jurisdiction');
+            if (!geoSec) return;
+            geoSec.style.display = 'block';
+            if (isCrew) {
+                geoSec.className = 'p-3 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-2';
+                if (geoLbl) geoLbl.className = 'text-xs font-bold text-amber-900 flex items-center gap-1.5';
+            } else {
+                geoSec.className = 'p-3 rounded-xl bg-sky-50/50 border border-sky-200/80 space-y-2';
+                if (geoLbl) geoLbl.className = 'text-xs font-bold text-sky-900 flex items-center gap-1.5';
             }
         }
 
@@ -612,7 +598,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 return;
             }
 
-            if (role === 'crew' && (!division || !district || !upazilla)) {
+            if (!division || !district || !upazilla) {
                 showAlert(currentAppLang === 'bn' ? 'অনুগ্রহ করে নির্ধারিত বিভাগ, জেলা ও উপজেলা নির্বাচন করুন।' : 'Please select your assigned Division, District, and Upazilla.', 'error');
                 return;
             }
@@ -670,7 +656,9 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                     // Sign Up first, then Sign In to enter dashboard
                     await fetch('api/auth.php?action=logout');
 
-                    // Pre-fill email in Sign In view
+                    // Clear sensitive password fields and pre-fill email in Sign In view
+                    document.getElementById('signup-password').value = '';
+                    document.getElementById('signup-cpassword').value = '';
                     document.getElementById('signin-email').value = email;
                     document.getElementById('signin-password').value = '';
                     
@@ -716,6 +704,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 const data = await res.json();
 
                 if (data.success) {
+                    document.getElementById('signin-password').value = '';
                     showAlert(currentAppLang === 'bn' ? `স্বাগতম, ${data.user.name}! প্রবেশ করা হচ্ছে...` : `Welcome back, ${data.user.name}! Redirecting...`, 'success');
                     setTimeout(() => {
                         window.location.href = data.redirect;
@@ -741,6 +730,22 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             // Sign Up View Headings
             document.getElementById('card-heading-signup').textContent = isBn ? 'নতুন অ্যাকাউন্ট তৈরি করুন' : 'Register New Account';
             document.getElementById('card-subheading-signup').textContent = isBn ? 'প্রথমে সাইন আপ সম্পন্ন করুন, এরপর সাইন ইন করে ড্যাশবোর্ডে প্রবেশ করুন' : 'Sign up first to create your credentials, then sign in to enter dashboard';
+
+            // 3-Step Progress Indicator & Step Navigation Buttons
+            const step1Lbl = document.getElementById('lbl-step-1');
+            if (step1Lbl) step1Lbl.textContent = isBn ? 'ভূমিকা' : 'Role';
+            const step2Lbl = document.getElementById('lbl-step-2');
+            if (step2Lbl) step2Lbl.textContent = isBn ? 'তথ্য' : 'Details';
+            const step3Lbl = document.getElementById('lbl-step-3');
+            if (step3Lbl) step3Lbl.textContent = isBn ? 'নিরাপত্তা' : 'Security';
+            const nextStep1 = document.getElementById('txt-next-step-1');
+            if (nextStep1) nextStep1.textContent = isBn ? 'পরবর্তী ধাপ' : 'Next Step';
+            const backStep2 = document.getElementById('txt-back-step-2');
+            if (backStep2) backStep2.textContent = isBn ? 'পূর্ববর্তী' : 'Back';
+            const nextStep2 = document.getElementById('txt-next-step-2');
+            if (nextStep2) nextStep2.textContent = isBn ? 'পরবর্তী ধাপ' : 'Next Step';
+            const backStep3 = document.getElementById('txt-back-step-3');
+            if (backStep3) backStep3.textContent = isBn ? 'পূর্ববর্তী' : 'Back';
 
             // Role Selector Headings and Descriptions
             document.getElementById('lbl-role-select').textContent = isBn ? 'অ্যাকাউন্টের ভূমিকা নির্বাচন করুন' : 'Select Account Role';
@@ -799,15 +804,12 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             document.getElementById('card-subheading-signin').textContent = isBn ? 'আপনার ইমেইল ও পাসওয়ার্ড প্রদান করে ড্যাশবোর্ডে প্রবেশ করুন' : 'Enter your email and password to enter your dashboard';
 
             document.getElementById('lbl-login-email').textContent = isBn ? 'ইমেইল অথবা ইউজারনেম' : 'Email Address or Username';
+            const loginEmailInput = document.getElementById('signin-email');
+            if (loginEmailInput) loginEmailInput.placeholder = isBn ? 'ইমেইল বা ইউজারনেম লিখুন' : 'Enter email or username';
             document.getElementById('lbl-login-pwd').textContent = isBn ? 'পাসওয়ার্ড' : 'Password';
             document.getElementById('txt-submit-signin').textContent = isBn ? 'ড্যাশবোর্ডে প্রবেশ করুন' : 'Sign In to Dashboard';
             document.getElementById('txt-no-account').textContent = isBn ? 'এখনও অ্যাকাউন্ট নেই?' : "Don't have an account yet?";
             document.getElementById('lnk-switch-signup').textContent = isBn ? 'প্রথমে সাইন আপ করুন →' : 'Sign Up first →';
-            document.getElementById('txt-quick-demo').innerHTML = `<i data-lucide="zap" class="w-3.5 h-3.5 text-amber-500"></i><span>${isBn ? 'এক-ক্লিকে ডেমো প্রবেশ' : 'One-Click Demo Access'}</span>`;
-            const demoAuth = document.getElementById('lbl-demo-auth-role');
-            if (demoAuth) demoAuth.textContent = isBn ? 'সড়ক কর্তৃপক্ষ' : 'Road Authority';
-            const demoCrew = document.getElementById('lbl-demo-crew-role');
-            if (demoCrew) demoCrew.textContent = isBn ? 'মেরামত কর্মী (খুলনা)' : 'Crew (Khulna)';
 
             lucide.createIcons();
         }

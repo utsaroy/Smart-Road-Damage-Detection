@@ -8,6 +8,7 @@ function onLanguageChanged(lang) {
     }
     populateUserFilter(allReports);
     updateAllGeoDropdowns();
+    populateRecordsUpazillaFilter(allReports);
     updateGeoActiveBadge();
     applyFilters();
     populateVerifiedUpazillaFilter(allReports);
@@ -51,6 +52,9 @@ function applyVerifiedSegmentLanguage(lang) {
     if (thCrew) thCrew.textContent = isBn ? 'মেরামতকারী দল' : 'Repaired by Crew';
     if (thAuth) thAuth.textContent = isBn ? 'যাচাইকারী কর্তৃপক্ষ' : 'Verified by Authority';
     if (thAct) thAct.textContent = isBn ? 'ম্যাপ পদক্ষেপ' : 'Map Action';
+
+    const vSearch = document.getElementById('verified-search-input');
+    if (vSearch) vSearch.placeholder = isBn ? 'আইডি, সড়ক, যাচাইকারী, দল দিয়ে খুঁজুন...' : 'Search by ID, Road, Verifier, Crew...';
 }
 /**
  * Road Hazard Authority Portal Application Logic - Multi-User System
@@ -65,6 +69,7 @@ let currentFilter = {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+    applyVerifiedSegmentLanguage(typeof currentAppLang !== 'undefined' ? currentAppLang : 'en');
     initHazardMap();
     loadHazardsData();
     initSupabaseRealtime();
@@ -195,11 +200,6 @@ function updateStatsUI(stats) {
     const usersEl = document.getElementById('stat-users');
     if (usersEl) {
         usersEl.textContent = formatNumber(stats.total_users ?? 1);
-    }
-
-    const avgConfEl = document.getElementById('stat-avg-confidence');
-    if (avgConfEl) {
-        avgConfEl.textContent = `${stats.avg_confidence ?? 0}%`;
     }
 }
 
@@ -622,7 +622,7 @@ async function deleteReport(reportId) {
             allReports = allReports.filter(x => x.id !== reportId);
             populateUserFilter(allReports);
             applyFilters();
-            showToast(`Report ${reportId} deleted.`);
+            showToast(currentAppLang === 'bn' ? `প্রতিবেদন ${reportId} মুছে ফেলা হয়েছে।` : `Report ${reportId} deleted.`);
         } else {
             alert('Delete failed: ' + res.error);
         }
@@ -830,7 +830,7 @@ async function handleAuthorityFormSubmit(e) {
         });
         const res = await resp.json();
         if (res.success) {
-            showToast('Hazard authority action saved successfully!');
+            showToast(currentAppLang === 'bn' ? 'কর্তৃপক্ষের পদক্ষেপ সফলভাবে সংরক্ষিত হয়েছে!' : 'Hazard authority action saved successfully!');
             closeInspectionModal();
             loadHazardsData();
         } else {
@@ -868,9 +868,17 @@ function formatDate(dt) {
 }
 
 function showToast(msg) {
+    document.querySelectorAll('.app-toast-item').forEach(el => el.remove());
     const toast = document.createElement('div');
-    toast.className = 'fixed bottom-5 left-1/2 -translate-x-1/2 z-[1200] bg-indigo-600 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl flex items-center justify-center gap-2 text-center animate-bounce';
-    toast.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i> <span>${msg}</span>`;
+    toast.className = 'app-toast-item fixed bottom-5 left-1/2 -translate-x-1/2 z-[1200] max-w-[90vw] bg-indigo-600 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl flex items-center justify-center gap-2 text-center';
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+        const rect = mainEl.getBoundingClientRect();
+        if (rect.width > 0) {
+            toast.style.left = `${rect.left + rect.width / 2}px`;
+        }
+    }
+    toast.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i> <span>${msg}</span>`;
     document.body.appendChild(toast);
     lucide.createIcons();
     setTimeout(() => {
@@ -896,9 +904,14 @@ function initSupabaseRealtime() {
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'damage_reports' }, (payload) => {
                     console.log('Realtime database event from mobile sync:', payload);
                     if (payload.eventType === 'INSERT') {
-                        showToast(`📡 Live Capture: ${payload.new.reported_by || 'Citizen'} uploaded ${payload.new.damage_type || 'a road defect'}`);
+                        showToast(currentAppLang === 'bn'
+                            ? `📡 লাইভ ক্যাপচার: ${payload.new.reported_by || 'নাগরিক'} নতুন সড়ক ত্রুটি আপলোড করেছেন`
+                            : `📡 Live Capture: ${payload.new.reported_by || 'Citizen'} uploaded ${payload.new.damage_type || 'a road defect'}`);
                     } else if (payload.eventType === 'UPDATE') {
-                        showToast(`📝 Defect ${payload.new.id} status updated to ${payload.new.status}`);
+                        const stLbl = typeof translateStatus === 'function' ? translateStatus(payload.new.status) : payload.new.status;
+                        showToast(currentAppLang === 'bn'
+                            ? `📝 ত্রুটি ${payload.new.id} এর অবস্থা হালনাগাদ: ${stLbl}`
+                            : `📝 Defect ${payload.new.id} status updated to ${payload.new.status}`);
                     }
                     loadHazardsData();
                 })
@@ -1205,7 +1218,7 @@ function resetGeoFilters() {
     if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
     if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
     if (typeof showToast === 'function') {
-        showToast('✓ Geographic filters reset to all Bangladesh.');
+        showToast(currentAppLang === 'bn' ? '✓ সকল ভৌগোলিক ফিল্টার সমগ্র বাংলাদেশে রিসেট করা হয়েছে।' : '✓ Geographic filters reset to all Bangladesh.');
     }
 }
 
@@ -1496,7 +1509,12 @@ function filterTableToUpazilla(upazillaName) {
         tableSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     if (typeof showToast === 'function') {
-        showToast(`Filtered database records to: ${upazillaName} Upazilla`);
+        const upzLabel = (currentAppLang === 'bn' && typeof translateGeoName === 'function')
+            ? translateGeoName(upazillaName)
+            : upazillaName;
+        showToast(currentAppLang === 'bn'
+            ? `ফিল্টার করা রেকর্ড: ${upzLabel} উপজেলা`
+            : `Filtered database records to: ${upazillaName} Upazilla`);
     }
 }
 
@@ -1642,7 +1660,9 @@ async function submitAssignCrew(e) {
             }
             closeAssignCrewModal();
             applyFilters();
-            showToast(`👷 Successfully assigned ${reportId} to ${crewName}`);
+            showToast(currentAppLang === 'bn'
+                ? `👷 ${reportId} সফলভাবে ${crewName} এর নিকট বরাদ্দ করা হয়েছে`
+                : `👷 Successfully assigned ${reportId} to ${crewName}`);
         } else {
             alert('Failed to assign crew: ' + res.error);
         }
@@ -1657,14 +1677,14 @@ async function submitAssignCrew(e) {
 }
 
 // Logout for Authority
-async function handleAuthorityLogout() {
-    if (!confirm(currentAppLang === 'bn' ? 'আপনি কি লগআউট করতে চান?' : 'Are you sure you want to log out?')) return;
-    try {
-        await fetch('api/auth.php?action=logout');
-        window.location.href = 'login.php?view=signin';
-    } catch (e) {
-        window.location.href = 'login.php?view=signin';
-    }
+function handleAuthorityLogout() {
+    showLogoutConfirmModal(async () => {
+        try {
+            await fetch('api/auth.php?action=logout');
+        } finally {
+            window.location.href = 'login.php?view=signin';
+        }
+    });
 }
 
 
@@ -1701,7 +1721,7 @@ function populateVerifiedUpazillaFilter(reports) {
     });
 
     const isBn = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn');
-    let html = `<option value="all">${isBn ? 'সমগ্র উপজেলা (All Upazillas)' : 'All Upazillas (সমগ্র উপজেলা)'}</option>`;
+    let html = `<option value="all">${isBn ? 'সমগ্র উপজেলা' : 'All Upazillas'}</option>`;
     Array.from(upazillas).sort().forEach(u => {
         const uText = typeof translateGeoName === 'function' ? translateGeoName(u) : u;
         html += `<option value="${u}" ${u === currentVal ? 'selected' : ''}>${uText}</option>`;
@@ -1992,21 +2012,22 @@ async function saveEngineerNotesOnly() {
     const resp = await fetch('api/update_status.php', { method: 'POST', body: fd });
     const res = await resp.json();
     if (res.success) {
-        showToast('✓ Inspection notes saved');
+        showToast(currentAppLang === 'bn' ? '✓ পরিদর্শন নোট সংরক্ষিত হয়েছে' : '✓ Inspection notes saved');
         loadHazardsData();
     }
 }
 
 async function markFalseDetection() {
     const reportId = document.getElementById('form-report-id')?.value;
-    if (!reportId || !confirm('Mark this detection as a False Detection (rejected)?')) return;
+    const confirmMsg = currentAppLang === 'bn' ? 'এই শনাক্তকরণটি কি ভুল শনাক্তকরণ (বাতিল) হিসেবে চিহ্নিত করবেন?' : 'Mark this detection as a False Detection (rejected)?';
+    if (!reportId || !confirm(confirmMsg)) return;
     const fd = new FormData();
     fd.append('action', 'false_detection');
     fd.append('report_id', reportId);
     const resp = await fetch('api/update_status.php', { method: 'POST', body: fd });
     const res = await resp.json();
     if (res.success) {
-        showToast('Marked as False Detection (Rejected)');
+        showToast(currentAppLang === 'bn' ? 'ভুল শনাক্তকরণ হিসেবে চিহ্নিত (বাতিল)' : 'Marked as False Detection (Rejected)');
         closeInspectionModal();
         loadHazardsData();
     }
@@ -2027,7 +2048,7 @@ async function confirmFinalVerification() {
     const res = await resp.json();
     closeRepairedPhotoModal();
     if (res.success) {
-        showToast('✅ Repair certified & closed');
+        showToast(currentAppLang === 'bn' ? '✅ মেরামত প্রত্যয়িত ও সম্পন্ন হয়েছে' : '✅ Repair certified & closed');
         loadHazardsData();
     }
 }
@@ -2045,7 +2066,7 @@ async function requestReworkFromModal() {
     const res = await resp.json();
     closeRepairedPhotoModal();
     if (res.success) {
-        showToast('⚠️ Rework requested & crew notified');
+        showToast(currentAppLang === 'bn' ? '⚠️ পুনরায় মেরামতের অনুরোধ ও দলকে জানানো হয়েছে' : '⚠️ Rework requested & crew notified');
         loadHazardsData();
     }
 }
@@ -2059,7 +2080,9 @@ async function upvoteHazard(reportId, action) {
         const resp = await fetch('api/update_status.php', { method: 'POST', body: fd });
         const res = await resp.json();
         if (res.success) {
-            showToast(action === 'upvote_confirmation' ? '👍 Confirmation vote recorded' : '🔧 Repair vote recorded');
+            showToast(action === 'upvote_confirmation'
+                ? (currentAppLang === 'bn' ? '👍 নিশ্চিতকরণ ভোট সংরক্ষিত হয়েছে' : '👍 Confirmation vote recorded')
+                : (currentAppLang === 'bn' ? '🔧 মেরামত ভোট সংরক্ষিত হয়েছে' : '🔧 Repair vote recorded'));
             loadHazardsData();
         }
     } catch (e) {
@@ -2075,7 +2098,9 @@ async function submitAuthorityProfileUpdate(e) {
         const resp = await fetch('api/auth.php', { method: 'POST', body: fd });
         const res = await resp.json();
         if (res.success) {
-            showToast('✓ Profile updated successfully');
+            const pwdInput = e.target.querySelector('input[name="new_password"]');
+            if (pwdInput) pwdInput.value = '';
+            showToast(currentAppLang === 'bn' ? '✓ প্রোফাইল সফলভাবে হালনাগাদ হয়েছে' : '✓ Profile updated successfully');
             setTimeout(() => window.location.reload(), 800);
         } else {
             alert(res.error || 'Could not update profile');

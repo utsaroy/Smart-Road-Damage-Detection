@@ -137,7 +137,7 @@ try {
             assigned_crew_id = 'USR-CREW-001',
             status = 'under_repair',
             scheduled_repair_date = '2026-10-31',
-            repair_notes = 'Cold asphalt emulsion and roller compaction underway on westbound lane.',
+            repair_notes = '',
             assigned_at = '2026-10-30 14:00:00'
         WHERE id = 'RPT-1793085821675'
     ");

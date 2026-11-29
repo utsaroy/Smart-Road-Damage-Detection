@@ -13,103 +13,92 @@ $currentUser = Auth::requireLogin('authority');
 require_once __DIR__ . '/includes/header.php';
 ?>
 
-<main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-    <script>
-        window.CURRENT_AUTHORITY_USER = {
-            id: <?= json_encode($currentUser['id'] ?? 'auth_admin') ?>,
-            name: <?= json_encode($currentUser['name'] ?? 'Road Authority Engineer') ?>,
-            role: <?= json_encode($currentUser['role'] ?? 'authority') ?>,
-            upazilla: <?= json_encode($currentUser['upazilla'] ?? '') ?>,
-            district: <?= json_encode($currentUser['district'] ?? '') ?>
-        };
-        window.DEFAULT_BD_GEO_HIERARCHY = <?= json_encode(BangladeshGeo::getHierarchy(), JSON_UNESCAPED_UNICODE) ?>;
-    </script>
+<script>
+    window.CURRENT_AUTHORITY_USER = {
+        id: <?= json_encode($currentUser['id'] ?? 'auth_admin') ?>,
+        name: <?= json_encode($currentUser['name'] ?? 'Road Authority Engineer') ?>,
+        role: <?= json_encode($currentUser['role'] ?? 'authority') ?>,
+        upazilla: <?= json_encode($currentUser['upazilla'] ?? '') ?>,
+        district: <?= json_encode($currentUser['district'] ?? '') ?>
+    };
+    window.DEFAULT_BD_GEO_HIERARCHY = <?= json_encode(BangladeshGeo::getHierarchy(), JSON_UNESCAPED_UNICODE) ?>;
+</script>
+
+<main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-3">
 
     <!-- Overview View: KPI Metric Summary Tiles + Quick Shortcuts -->
     <div data-auth-view="overview" class="space-y-6">
     <!-- KPI Metric Summary Tiles -->
-    <section class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3.5">
+    <section class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
         <!-- Total Detected -->
         <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between text-slate-500 mb-2.5">
-                <span class="text-xs font-bold uppercase tracking-wider" data-i18n="kpi_total_hazards">Total Hazards</span>
-                <i data-lucide="layers" class="w-5 h-5 text-sky-600 shrink-0"></i>
+            <div class="flex items-center justify-between gap-2 text-slate-500 mb-3">
+                <span class="text-sm font-bold uppercase tracking-wider leading-snug" data-i18n="kpi_total_hazards">Total Hazards</span>
+                <i data-lucide="layers" class="w-6 h-6 text-sky-600 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-total" class="text-3xl font-black text-slate-900 tracking-tight">0</span>
-                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_detected">detected</span>
+                <span id="stat-total" class="text-4xl font-black text-slate-900 tracking-tight">0</span>
+                <span class="text-sm font-medium text-slate-400" data-i18n="kpi_detected">detected</span>
             </div>
         </div>
 
         <!-- High & Critical Severity -->
         <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2.5">
-                <span class="text-xs font-bold uppercase tracking-wider text-rose-600" data-i18n="kpi_critical_high">Critical / High</span>
-                <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-500 shrink-0"></i>
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="text-sm font-bold uppercase tracking-wider text-rose-600 leading-snug" data-i18n="kpi_critical_high">Critical / High</span>
+                <i data-lucide="alert-triangle" class="w-6 h-6 text-rose-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-high" class="text-3xl font-black text-rose-600 tracking-tight">0</span>
-                <span class="text-xs font-medium text-rose-400" data-i18n="kpi_priority">priority</span>
+                <span id="stat-high" class="text-4xl font-black text-rose-600 tracking-tight">0</span>
+                <span class="text-sm font-medium text-rose-400" data-i18n="kpi_priority">priority</span>
             </div>
         </div>
 
         <!-- Pending Review -->
         <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2.5">
-                <span class="text-xs font-bold uppercase tracking-wider text-amber-600" data-i18n="kpi_pending_review">Pending Review</span>
-                <i data-lucide="clock" class="w-5 h-5 text-amber-500 shrink-0"></i>
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="text-sm font-bold uppercase tracking-wider text-amber-600 leading-snug" data-i18n="kpi_pending_review">Pending Review</span>
+                <i data-lucide="clock" class="w-6 h-6 text-amber-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-pending" class="text-3xl font-black text-amber-600 tracking-tight">0</span>
-                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_unassigned">unassigned</span>
+                <span id="stat-pending" class="text-4xl font-black text-amber-600 tracking-tight">0</span>
+                <span class="text-sm font-medium text-slate-400" data-i18n="kpi_unassigned">unassigned</span>
             </div>
         </div>
 
         <!-- Under Maintenance / In Progress -->
         <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2.5">
-                <span class="text-xs font-bold uppercase tracking-wider text-sky-600" data-i18n="kpi_in_progress">In Progress</span>
-                <i data-lucide="wrench" class="w-5 h-5 text-sky-500 shrink-0"></i>
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="text-sm font-bold uppercase tracking-wider text-sky-600 leading-snug" data-i18n="kpi_in_progress">In Progress</span>
+                <i data-lucide="wrench" class="w-6 h-6 text-sky-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-progress" class="text-3xl font-black text-sky-600 tracking-tight">0</span>
-                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_crews_active">crews active</span>
+                <span id="stat-progress" class="text-4xl font-black text-sky-600 tracking-tight">0</span>
+                <span class="text-sm font-medium text-slate-400" data-i18n="kpi_crews_active">crews active</span>
             </div>
         </div>
 
         <!-- Resolved -->
         <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2.5">
-                <span class="text-xs font-bold uppercase tracking-wider text-emerald-600" data-i18n="kpi_resolved">Resolved</span>
-                <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-500 shrink-0"></i>
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="text-sm font-bold uppercase tracking-wider text-emerald-600 leading-snug" data-i18n="kpi_resolved">Resolved</span>
+                <i data-lucide="check-circle-2" class="w-6 h-6 text-emerald-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-resolved" class="text-3xl font-black text-emerald-600 tracking-tight">0</span>
-                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_repaired">repaired</span>
+                <span id="stat-resolved" class="text-4xl font-black text-emerald-600 tracking-tight">0</span>
+                <span class="text-sm font-medium text-slate-400" data-i18n="kpi_repaired">repaired</span>
             </div>
         </div>
 
         <!-- Contributing Citizens -->
         <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2.5">
-                <span class="text-xs font-bold uppercase tracking-wider text-purple-600" data-i18n="kpi_app_users">App Users</span>
-                <i data-lucide="users" class="w-5 h-5 text-purple-500 shrink-0"></i>
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="text-sm font-bold uppercase tracking-wider text-purple-600 leading-snug" data-i18n="kpi_app_users">App Users</span>
+                <i data-lucide="users" class="w-6 h-6 text-purple-500 shrink-0"></i>
             </div>
             <div class="flex items-baseline gap-2">
-                <span id="stat-users" class="text-3xl font-black text-purple-600 tracking-tight">0</span>
-                <span class="text-xs font-medium text-slate-400" data-i18n="kpi_citizens">citizens</span>
-            </div>
-        </div>
-
-        <!-- Avg AI Confidence % (7th KPI Tile) -->
-        <div class="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition">
-            <div class="flex items-center justify-between mb-2.5">
-                <span class="text-xs font-bold uppercase tracking-wider text-indigo-600" data-i18n="kpi_avg_confidence">Avg AI Conf.</span>
-                <i data-lucide="cpu" class="w-5 h-5 text-indigo-500 shrink-0"></i>
-            </div>
-            <div class="flex items-baseline gap-2">
-                <span id="stat-avg-confidence" class="text-3xl font-black text-indigo-600 tracking-tight">0%</span>
-                <span class="text-xs font-medium text-slate-400">YOLO</span>
+                <span id="stat-users" class="text-4xl font-black text-purple-600 tracking-tight">0</span>
+                <span class="text-sm font-medium text-slate-400" data-i18n="kpi_citizens">citizens</span>
             </div>
         </div>
     </section>
@@ -174,60 +163,101 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 
     <!-- Authority Profile & Account Settings Section -->
-    <section data-auth-view="profile" class="hidden bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs space-y-6">
-        <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+    <section data-auth-view="profile" class="hidden bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
             <div class="flex items-center gap-3.5">
-                <div class="w-12 h-12 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center font-black text-lg border border-sky-200">
-                    <?= strtoupper(substr($currentUser['name'] ?? 'A', 0, 1)) ?>
+                <div id="authority-profile-header-avatar" class="w-12 h-12 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center font-black text-lg border border-sky-200 overflow-hidden shrink-0">
+                    <?php if (!empty($currentUser['avatar_url'])): ?>
+                        <img src="<?= htmlspecialchars($currentUser['avatar_url']) ?>" alt="Profile Picture" class="w-full h-full object-cover">
+                    <?php else: ?>
+                        <?= strtoupper(substr($currentUser['name'] ?? 'A', 0, 1)) ?>
+                    <?php endif; ?>
                 </div>
                 <div>
-                    <h2 class="text-lg font-bold text-slate-900" data-i18n="profile_title">My Account Profile</h2>
-                    <p class="text-xs text-slate-500" data-i18n="profile_subtitle">View and update your registered authority information</p>
+                    <h2 class="text-lg sm:text-xl font-bold text-slate-900" data-i18n="profile_title">My Account Profile</h2>
+                    <p class="text-xs sm:text-sm text-slate-500" data-i18n="profile_subtitle">View and update your registered authority information</p>
                 </div>
             </div>
-            <span class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-sky-50 text-sky-700 border border-sky-200">
+            <span class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider bg-sky-50 text-sky-700 border border-sky-200"
+                  data-i18n="<?= ($currentUser['role'] ?? 'authority') === 'crew' ? 'role_badge_crew' : 'role_badge_authority' ?>">
                 <?= htmlspecialchars($currentUser['role'] ?? 'authority') ?>
             </span>
         </div>
 
-        <form id="authority-profile-form" onsubmit="submitAuthorityProfileUpdate(event)" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <form id="authority-profile-form" onsubmit="submitAuthorityProfileUpdate(event)" autocomplete="off" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div class="md:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 p-2.5 px-4 rounded-xl bg-slate-50 border border-slate-200/90">
+                <div class="flex items-center gap-3.5">
+                    <div id="authority-avatar-preview" class="w-14 h-14 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center font-black text-lg border border-sky-200 overflow-hidden shrink-0">
+                        <?php if (!empty($currentUser['avatar_url'])): ?>
+                            <img src="<?= htmlspecialchars($currentUser['avatar_url']) ?>" alt="Profile Picture" class="w-full h-full object-cover">
+                        <?php else: ?>
+                            <?= strtoupper(substr($currentUser['name'] ?? 'A', 0, 1)) ?>
+                        <?php endif; ?>
+                    </div>
+                    <div>
+                        <div class="text-sm font-bold text-slate-800" data-i18n="profile_avatar_title">Profile Picture</div>
+                        <div class="text-xs text-slate-500 mt-0.5" data-i18n="profile_avatar_hint">JPG, PNG, WebP or GIF (max 3MB)</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <input type="hidden" id="authority-remove-avatar" name="remove_avatar" value="0">
+                    <input type="file" id="authority-avatar-input" name="avatar" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden"
+                           onchange="previewProfileAvatar(this, 'authority-avatar-preview', 'authority-remove-avatar')">
+                    <label for="authority-avatar-input" class="px-4 py-2 rounded-xl bg-white hover:bg-sky-50 text-sky-700 border border-sky-200 text-xs sm:text-sm font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs">
+                        <i data-lucide="camera" class="w-4 h-4"></i>
+                        <span data-i18n="<?= !empty($currentUser['avatar_url']) ? 'profile_avatar_change' : 'profile_avatar_upload' ?>"><?= !empty($currentUser['avatar_url']) ? 'Change Photo' : 'Upload Photo' ?></span>
+                    </label>
+                    <button type="button" onclick="clearProfileAvatarPreview('authority-avatar-input', 'authority-avatar-preview', 'authority-remove-avatar', '<?= htmlspecialchars(strtoupper(substr($currentUser['name'] ?? 'A', 0, 1))) ?>')"
+                            class="px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 hover:border-rose-200 text-xs sm:text-sm font-bold transition cursor-pointer" data-i18n="profile_avatar_remove">
+                        Remove
+                    </button>
+                </div>
+            </div>
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_name">Full Name</label>
+                <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_name">Full Name</label>
                 <input type="text" name="name" required value="<?= htmlspecialchars($currentUser['name'] ?? '') ?>"
-                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_email">Email Address</label>
+                <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_email">Email Address</label>
                 <input type="email" readonly value="<?= htmlspecialchars($currentUser['email'] ?? '') ?>"
-                       class="w-full bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed">
+                       class="w-full bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-500 cursor-not-allowed">
             </div>
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_phone">Phone Number</label>
+                <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_phone">Phone Number</label>
                 <input type="text" name="phone" value="<?= htmlspecialchars($currentUser['phone'] ?? '') ?>"
-                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_division">Division</label>
+                <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_division">Division</label>
                 <input type="text" name="division" value="<?= htmlspecialchars($currentUser['division'] ?? '') ?>"
-                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_district">District</label>
+                <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_district">District</label>
                 <input type="text" name="district" value="<?= htmlspecialchars($currentUser['district'] ?? '') ?>"
-                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_upazilla">Upazilla</label>
+                <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_upazilla">Upazilla</label>
                 <input type="text" name="upazilla" value="<?= htmlspecialchars($currentUser['upazilla'] ?? '') ?>"
-                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
-            <div class="md:col-span-2">
-                <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="profile_new_password">New Password (Optional, min 6 chars)</label>
-                <input type="password" name="new_password" placeholder="Leave blank to keep current password"
-                       class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+            <div class="md:col-span-2 lg:col-span-3">
+                <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_new_password">New Password (Optional, min 6 chars)</label>
+                <div class="relative">
+                    <input type="text" id="authority-new-password" name="new_password" placeholder="Leave blank to keep current password" data-i18n-placeholder="profile_new_password_placeholder"
+                           autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
+                           class="pwd-masked w-full bg-slate-50 border border-slate-200 rounded-xl pl-3.5 pr-11 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
+                    <button type="button" onclick="toggleMaskedPasswordField('authority-new-password', this)"
+                            class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 rounded cursor-pointer transition"
+                            aria-label="Show password">
+                        <i data-lucide="eye" class="w-4 h-4"></i>
+                    </button>
+                </div>
             </div>
-            <div class="md:col-span-2 flex justify-end pt-2 border-t border-slate-100">
-                <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm transition cursor-pointer flex items-center gap-2">
+            <div class="md:col-span-2 lg:col-span-3 flex justify-end pt-2.5 border-t border-slate-100">
+                <button type="submit" class="px-6 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm sm:text-base font-bold shadow-sm transition cursor-pointer flex items-center gap-2">
                     <i data-lucide="save" class="w-4 h-4"></i>
                     <span data-i18n="profile_btn_save">Save Profile Changes</span>
                 </button>
@@ -418,45 +448,45 @@ require_once __DIR__ . '/includes/header.php';
     </section>
 
     <!-- Density Analysis Graphical Segment -->
-    <section data-auth-view="density-analysis" class="hidden bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-5">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+    <section data-auth-view="density-analysis" class="hidden bg-white border border-slate-200/90 rounded-xl p-3.5 sm:p-4 shadow-xs space-y-3">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-slate-100 pb-2.5">
             <div class="flex items-center gap-2.5">
-                <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-200">
-                    <i data-lucide="line-chart" class="w-5 h-5"></i>
+                <div class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-200">
+                    <i data-lucide="line-chart" class="w-4 h-4"></i>
                 </div>
                 <div>
-                    <h2 class="text-base sm:text-lg font-bold text-slate-900" data-i18n="sidebar_density_analysis">Density Analysis</h2>
+                    <h2 class="text-sm sm:text-base font-bold text-slate-900" data-i18n="sidebar_density_analysis">Density Analysis</h2>
                     <p class="text-xs text-slate-500" id="auth-da-sub">Daily pothole records vs repaired potholes across upazillas.</p>
                 </div>
             </div>
         </div>
 
-        <div class="bg-slate-50/80 border border-slate-200/90 rounded-xl p-3.5">
+        <div class="bg-slate-50/80 border border-slate-200/90 rounded-xl p-2.5">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <div>
-                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_division">1. Select Division</label>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1" data-i18n="geo_select_division">1. Select Division</label>
                     <select id="auth-da-div" onchange="onAuthDaDivChange()"
-                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
                         <option value="all" data-i18n="geo_all_divisions">All Divisions</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_district">2. Select District</label>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1" data-i18n="geo_select_district">2. Select District</label>
                     <select id="auth-da-dist" onchange="onAuthDaDistChange()"
-                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
                         <option value="all" data-i18n="geo_all_districts">All Districts</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-semibold text-slate-600 mb-1.5" data-i18n="geo_select_upazilla">3. Select Upazilla</label>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1" data-i18n="geo_select_upazilla">3. Select Upazilla</label>
                     <select id="auth-da-upz" onchange="renderAuthDensityAnalysis()"
-                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+                            class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
                         <option value="all" data-i18n="geo_all_upazillas">All Upazillas</option>
                     </select>
                 </div>
                 <div class="flex items-end">
                     <button type="button" onclick="resetAuthDaFilters()"
-                            class="w-full bg-slate-200/70 hover:bg-slate-200 text-slate-700 font-bold py-2 px-3 rounded-lg text-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
+                            class="w-full bg-slate-200/70 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-3 rounded-lg text-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
                         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
                         <span data-i18n="geo_reset_filters">Reset Filters</span>
                     </button>
@@ -501,20 +531,6 @@ require_once __DIR__ . '/includes/header.php';
                     <option value="HIGH" data-i18n="filter_high">High</option>
                     <option value="MEDIUM" data-i18n="filter_medium">Medium</option>
                     <option value="LOW" data-i18n="filter_low">Low</option>
-                </select>
-
-                <!-- Status Filter -->
-                <select id="filter-status" class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer">
-                    <option value="all" data-i18n="filter_all_statuses">All Statuses</option>
-                    <option value="reported" data-i18n="status_reported">Pending Review</option>
-                    <option value="verified" data-i18n="status_verified">Verified</option>
-                    <option value="assigned" data-i18n="status_assigned">Assigned</option>
-                    <option value="under_repair" data-i18n="status_under_repair">Under Repair</option>
-                    <option value="repair_submitted" data-i18n="status_repair_submitted">Repair Submitted</option>
-                    <option value="verified_repaired" data-i18n="status_verified_repaired">Certified Repaired</option>
-                    <option value="rework_required" data-i18n="status_rework_required">Rework Required</option>
-                    <option value="resolved" data-i18n="status_resolved">Resolved</option>
-                    <option value="rejected" data-i18n="status_rejected">Rejected / False</option>
                 </select>
 
                 <!-- Multi-Criteria Sort -->

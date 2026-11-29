@@ -374,13 +374,6 @@ function applyCrewFilters() {
     renderCrewTable(list);
     updateCrewMapMarkers(list);
 
-    if (typeof renderUpazillaDensityWaveChart === 'function') {
-        const activeUpzLabel = cUpz !== 'all'
-            ? cUpz
-            : (currentScope === 'upazilla' && !hasExplicitGeoFilter ? CREW_CONFIG.upazilla : 'all');
-        renderUpazillaDensityWaveChart('crew-upazilla-density-wave', list, activeUpzLabel, (allCrewReports || []).length);
-    }
-
     if (typeof renderCrewAnalyticsSegment === 'function') {
         renderCrewAnalyticsSegment();
     }
@@ -947,10 +940,18 @@ function renderPeerCrews(crews) {
 
 // Toast Notifications
 function showCrewToast(msg) {
+    document.querySelectorAll('.crew-toast-item').forEach(el => el.remove());
     const toast = document.createElement('div');
-    toast.className = 'fixed bottom-5 left-1/2 -translate-x-1/2 z-[1200] bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 text-center animate-bounce';
+    toast.className = 'crew-toast-item fixed bottom-5 left-1/2 -translate-x-1/2 z-[1200] max-w-[90vw] bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 text-center';
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+        const rect = mainEl.getBoundingClientRect();
+        if (rect.width > 0) {
+            toast.style.left = `${rect.left + rect.width / 2}px`;
+        }
+    }
     toast.innerHTML = `
-        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+        <span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
         <span>${msg}</span>
     `;
     document.body.appendChild(toast);
@@ -980,14 +981,14 @@ function formatDate(isoStr) {
 }
 
 // Logout
-async function handleLogout() {
-    if (!confirm(currentAppLang === 'bn' ? 'আপনি কি ড্যাশবোর্ড থেকে লগআউট করতে চান?' : 'Are you sure you want to sign out?')) return;
-    try {
-        await fetch('api/auth.php?action=logout');
-        window.location.href = 'login.php?view=signin';
-    } catch (e) {
-        window.location.href = 'login.php?view=signin';
-    }
+function handleLogout() {
+    showLogoutConfirmModal(async () => {
+        try {
+            await fetch('api/auth.php?action=logout');
+        } finally {
+            window.location.href = 'login.php?view=signin';
+        }
+    });
 }
 
 // Global Callback for Language Switch (Called by setAppLanguage in i18n.js)
@@ -1014,6 +1015,13 @@ function applyCrewLanguage(lang) {
     const upzName = typeof translateGeoName === 'function' ? translateGeoName(CREW_CONFIG.upazilla) : CREW_CONFIG.upazilla;
     const distName = typeof translateGeoName === 'function' ? translateGeoName(CREW_CONFIG.district) : CREW_CONFIG.district;
 
+    // Immediately update Analytics view headings & chart so it never lags behind language switches
+    try {
+        if (typeof renderCrewAnalyticsSegment === 'function') {
+            renderCrewAnalyticsSegment();
+        }
+    } catch (e) { console.warn('Analytics immediate language refresh error:', e); }
+
     // 2. Top Header Elements
     const elCrewTitle = document.getElementById('badge-crew-title');
     const elUpzHeader = document.getElementById('header-crew-upazilla');
@@ -1022,6 +1030,8 @@ function applyCrewLanguage(lang) {
 
     if (elCrewTitle) elCrewTitle.textContent = isBn ? 'নির্মাণ কর্মী দল' : 'Construction Crew';
     if (elUpzHeader) elUpzHeader.textContent = `${upzName}, ${distName}`;
+    const elSidebarUpz = document.getElementById('crew-sidebar-upazilla');
+    if (elSidebarUpz) elSidebarUpz.textContent = upzName;
     if (elAuthNav) elAuthNav.textContent = isBn ? 'কর্তৃপক্ষ ভিউ' : 'Authority View';
     if (elLogout) elLogout.textContent = isBn ? 'লগআউট' : 'Logout';
 
@@ -1075,7 +1085,8 @@ function applyCrewLanguage(lang) {
             : 'Field location pins colored by severity. Pulsing radar on high-risk pavement defects.';
     }
     if (crewTrackText) {
-        crewTrackText.textContent = isTrackingCrewLocation 
+        const isTracking = (typeof isTrackingCrewLocation !== 'undefined' && isTrackingCrewLocation);
+        crewTrackText.textContent = isTracking 
             ? (isBn ? 'লাইভ জিপিএস: সক্রিয়' : 'Live GPS: Active') 
             : (isBn ? 'লাইভ জিপিএস: বন্ধ' : 'Live GPS: OFF');
     }
@@ -1153,23 +1164,40 @@ function applyCrewLanguage(lang) {
         statusSelect.options[2].text = isBn ? '✅ মেরামত সম্পন্ন' : '✅ Repaired / Resolved';
     }
 
-    // 9. Re-render dynamic components
-    if (typeof populateCrewUpazillaFilter === 'function' && allCrewReports && allCrewReports.length > 0) {
-        populateCrewUpazillaFilter(allCrewReports);
-    }
-    if (typeof populateCrewAnalyticsFilters === 'function') {
-        populateCrewAnalyticsFilters();
-    }
-    applyCrewFilters();
-    if (typeof renderCrewAnalyticsSegment === 'function') {
-        renderCrewAnalyticsSegment();
-    }
-    if (peerCrewsData && peerCrewsData.length > 0) {
-        renderPeerCrews(peerCrewsData);
-    }
-    if (typeof updateCrewNearestHazardDisplay === 'function') {
-        updateCrewNearestHazardDisplay();
-    }
+    // 9. Re-render dynamic components (isolated so one section never blocks another)
+    try {
+        if (typeof renderCrewAnalyticsSegment === 'function') {
+            renderCrewAnalyticsSegment();
+        }
+    } catch (e) { console.warn('Analytics language refresh error:', e); }
+
+    try {
+        if (typeof populateCrewUpazillaFilter === 'function') {
+            populateCrewUpazillaFilter(allCrewReports || []);
+        }
+    } catch (e) { console.warn('Upazilla filter refresh error:', e); }
+
+    try {
+        if (typeof populateCrewAnalyticsFilters === 'function') {
+            populateCrewAnalyticsFilters();
+        }
+    } catch (e) { console.warn('Analytics filters refresh error:', e); }
+
+    try {
+        applyCrewFilters();
+    } catch (e) { console.warn('Crew filters refresh error:', e); }
+
+    try {
+        if (peerCrewsData && peerCrewsData.length > 0) {
+            renderPeerCrews(peerCrewsData);
+        }
+    } catch (e) { console.warn('Peer crews refresh error:', e); }
+
+    try {
+        if (typeof updateCrewNearestHazardDisplay === 'function') {
+            updateCrewNearestHazardDisplay();
+        }
+    } catch (e) { console.warn('Nearest hazard refresh error:', e); }
 }
 
 
@@ -1213,10 +1241,12 @@ async function submitCrewProfileUpdate(e) {
         const resp = await fetch('api/auth.php', { method: 'POST', body: fd });
         const res = await resp.json();
         if (res.success) {
-            showCrewToast('✓ Profile updated successfully');
+            const pwdInput = e.target.querySelector('input[name="new_password"]');
+            if (pwdInput) pwdInput.value = '';
+            showCrewToast(currentAppLang === 'bn' ? '✓ প্রোফাইল সফলভাবে হালনাগাদ হয়েছে' : '✓ Profile updated successfully');
             setTimeout(() => window.location.reload(), 800);
         } else {
-            alert(res.error || 'Could not update profile');
+            alert(res.error || (currentAppLang === 'bn' ? 'প্রোফাইল হালনাগাদ করা যায়নি' : 'Could not update profile'));
         }
     } catch (err) {
         console.error('Crew profile update error:', err);

@@ -156,9 +156,11 @@ class Database {
             upazilla TEXT,
             phone TEXT,
             team_name TEXT,
+            avatar_url TEXT,
             status TEXT NOT NULL DEFAULT 'active',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );";
         $pdo->exec($sqlUsers);
+        try { $pdo->exec("ALTER TABLE users ADD COLUMN avatar_url TEXT"); } catch (Throwable $e) {}
     }
 }

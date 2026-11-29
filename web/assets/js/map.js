@@ -80,7 +80,9 @@ function initHazardMap(defaultLat = 22.8985, defaultLng = 89.5003, zoom = 15) {
             togglePinLocationMode(false);
             await handleLocationSuccess(lat, lng, 10, true, 'Manually Pinned Spot');
             if (typeof showToast === 'function') {
-                showToast('✓ Set your live location to the clicked spot.');
+                showToast(currentAppLang === 'bn'
+                    ? '✓ আপনার লাইভ অবস্থান নির্বাচিত স্থানে নির্ধারিত হয়েছে।'
+                    : '✓ Set your live location to the clicked spot.');
             }
         }
     });
@@ -228,7 +230,9 @@ async function setAuthorityFromOsm(lat, lng, addressLabel) {
         hazardMap.flyTo([lat, lng], 16, { animate: true, duration: 0.8 });
     }
     if (typeof showToast === 'function') {
-        showToast('✓ Set your location to ' + addressLabel);
+        showToast(currentAppLang === 'bn'
+            ? '✓ অবস্থান নির্ধারিত হয়েছে: ' + addressLabel
+            : '✓ Set your location to ' + addressLabel);
     }
 }
 
@@ -666,7 +670,12 @@ function flyToUpazillaLocation(lat, lng, upazillaName) {
         }
     }, 120);
     if (typeof showToast === 'function') {
-        showToast('📍 Focused GIS Map on ' + upazillaName + ' Upazilla cluster.');
+        const upzLabel = (currentAppLang === 'bn' && typeof translateGeoName === 'function')
+            ? translateGeoName(upazillaName)
+            : upazillaName;
+        showToast(currentAppLang === 'bn'
+            ? '📍 জিআইএস ম্যাপে ফোকাস করা হয়েছে: ' + upzLabel + ' উপজেলা'
+            : '📍 Focused GIS Map on ' + upazillaName + ' Upazilla cluster.');
     }
 }
 
@@ -851,7 +860,9 @@ function renderAuthorityPosition(lat, lng, accuracy = 25, shouldCenter = false, 
         currentAuthorityAddress = osmNew || `${newPos.lat.toFixed(5)}, ${newPos.lng.toFixed(5)}`;
         renderAuthorityPosition(newPos.lat, newPos.lng, 10, false, 'Custom Pinned Location');
         if (typeof showToast === 'function') {
-            showToast('✓ Updated location to: ' + currentAuthorityAddress);
+            showToast(currentAppLang === 'bn'
+                ? '✓ অবস্থান হালনাগাদ হয়েছে: ' + currentAuthorityAddress
+                : '✓ Updated location to: ' + currentAuthorityAddress);
         }
     });
 

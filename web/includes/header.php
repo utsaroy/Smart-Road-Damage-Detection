@@ -169,12 +169,17 @@ $authUser = Auth::user();
         <div class="border-t border-slate-200/90 p-3">
             <?php if ($authUser): ?>
                 <div class="flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white/80 border border-slate-200/80">
-                    <div class="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center font-bold text-xs shrink-0">
-                        <?= strtoupper(substr($authUser['name'] ?? 'A', 0, 1)) ?>
+                    <div class="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+                        <?php if (!empty($authUser['avatar_url'])): ?>
+                            <img src="<?= htmlspecialchars($authUser['avatar_url']) ?>" alt="Avatar" class="w-full h-full object-cover">
+                        <?php else: ?>
+                            <?= strtoupper(substr($authUser['name'] ?? 'A', 0, 1)) ?>
+                        <?php endif; ?>
                     </div>
                     <div class="sidebar-user-meta flex flex-col min-w-0">
                         <span class="text-xs font-bold text-slate-800 truncate"><?= htmlspecialchars($authUser['name']) ?></span>
-                        <span class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider truncate"><?= htmlspecialchars($authUser['role']) ?></span>
+                        <span class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider truncate"
+                              data-i18n="<?= ($authUser['role'] ?? 'authority') === 'crew' ? 'role_badge_crew' : 'role_badge_authority' ?>"><?= htmlspecialchars($authUser['role']) ?></span>
                     </div>
                 </div>
             <?php else: ?>
@@ -201,7 +206,7 @@ $authUser = Auth::user();
                     <img src="assets/images/logo.png" alt="Sorok Surokkha Logo" class="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white p-1 border border-slate-200 shadow-2xs shrink-0">
                     <div class="flex flex-col min-w-0">
                         <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
-                            <span class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight truncate" data-i18n="app_title">Sorok Surokkha</span>
+                            <span class="text-xl sm:text-2xl font-black text-slate-900 leading-normal pr-1.5" data-i18n="app_title">Sorok Surokkha</span>
                             <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 shrink-0" data-i18n="authority_badge">Road Authority</span>
                         </div>
                         <span class="text-xs sm:text-sm text-slate-500 font-medium hidden sm:block truncate mt-0.5" data-i18n="app_subtitle">Hazard Monitoring & Pothole Repair Management</span>

@@ -92,12 +92,13 @@
         const densityRatio = countryTotal > 0 ? Math.round((totalReported / countryTotal) * 1000) / 10 : 0;
 
         // SVG dimensions with generous bottom margin for vertical DD/MM/YYYY labels
-        const width = 780;
-        const height = 310;
-        const padLeft = 56;
+        const isAuthChart = containerId === 'auth-upazilla-density-wave';
+        const width = isAuthChart ? 980 : 860;
+        const height = 285;
+        const padLeft = 54;
         const padRight = 28;
-        const padTop = 24;
-        const padBottom = 92;
+        const padTop = 20;
+        const padBottom = 82;
         const plotW = width - padLeft - padRight;
         const plotH = height - padTop - padBottom;
 
@@ -161,8 +162,8 @@
         }).join('');
 
         container.innerHTML = `
-            <div class="relative bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs select-none">
-                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="relative bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-4 shadow-2xs select-none">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div>
                         <h4 class="text-sm sm:text-base font-bold text-slate-900">${titleText}</h4>
                         <p class="text-xs text-slate-500">${isBn ? 'তারিখ অনুযায়ী গর্ত শনাক্তকরণ ও মেরামতের তুলনামূলক চিত্র' : 'Daily reported pothole records vs completed repairs'}</p>
@@ -171,7 +172,7 @@
                 </div>
 
                 <div class="relative w-full overflow-x-auto">
-                    <svg viewBox="0 0 ${width} ${height}" class="w-full min-w-[520px] h-64 sm:h-72">
+                    <svg viewBox="0 0 ${width} ${height}" class="w-full min-w-[520px] ${isAuthChart ? 'h-56 sm:h-64' : 'h-52 sm:h-60'}">
                         <!-- Y-axis title -->
                         <text x="16" y="${padTop + plotH / 2}" transform="rotate(-90 16 ${padTop + plotH / 2})"
                               text-anchor="middle" fill="#64748b" font-size="11" font-weight="700">${yAxisLabel}</text>

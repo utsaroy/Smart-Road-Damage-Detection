@@ -29,13 +29,36 @@ try {
             exit;
         }
 
-        $stmt = $db->prepare("SELECT * FROM users WHERE (email = :email OR id = :email) AND status = 'active' LIMIT 1");
-        $stmt->execute([':email' => $email]);
-        $user = $stmt->fetch();
+        $stmt = $db->prepare("
+            SELECT * FROM users
+            WHERE status = 'active'
+              AND (
+                LOWER(email) = LOWER(:ident)
+                OR LOWER(id) = LOWER(:ident)
+                OR LOWER(name) = LOWER(:ident)
+                OR (instr(email, '@') > 1 AND LOWER(substr(email, 1, instr(email, '@') - 1)) = LOWER(:ident))
+              )
+            ORDER BY CASE
+                WHEN LOWER(email) = LOWER(:ident) THEN 0
+                WHEN LOWER(id) = LOWER(:ident) THEN 1
+                ELSE 2
+            END
+            LIMIT 10
+        ");
+        $stmt->execute([':ident' => $email]);
+        $candidates = $stmt->fetchAll();
 
-        if (!$user || !password_verify($password, $user['password_hash'])) {
+        $user = null;
+        foreach ($candidates as $candidate) {
+            if (password_verify($password, $candidate['password_hash'])) {
+                $user = $candidate;
+                break;
+            }
+        }
+
+        if (!$user) {
             http_response_code(401);
-            echo json_encode(['success' => false, 'error' => 'Invalid email or password.']);
+            echo json_encode(['success' => false, 'error' => 'Invalid email/username or password.']);
             exit;
         }
 
@@ -233,11 +256,55 @@ try {
         $upazilla = trim($_POST['upazilla'] ?? '');
         $teamName = trim($_POST['team_name'] ?? ($sessionUser['team_name'] ?? ''));
         $newPassword = $_POST['new_password'] ?? '';
+        $removeAvatar = ($_POST['remove_avatar'] ?? '0') === '1';
 
         if (empty($name)) {
             http_response_code(400);
             echo json_encode(['success' => false, 'error' => 'Full name is required.']);
             exit;
+        }
+
+        // Handle optional profile picture upload
+        $avatarUrl = $sessionUser['avatar_url'] ?? '';
+        if (isset($_FILES['avatar']) && $_FILES['avatar']['error'] !== UPLOAD_ERR_NO_FILE) {
+            if ($_FILES['avatar']['error'] !== UPLOAD_ERR_OK) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Failed to upload profile picture.']);
+                exit;
+            }
+            if ($_FILES['avatar']['size'] > 3 * 1024 * 1024) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Profile picture must be 3MB or smaller.']);
+                exit;
+            }
+            $tmpPath = $_FILES['avatar']['tmp_name'];
+            $imgInfo = @getimagesize($tmpPath);
+            $mime = $imgInfo['mime'] ?? '';
+            $mimeMap = [
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+                'image/gif' => 'gif',
+            ];
+            if (!isset($mimeMap[$mime])) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Invalid image format. Please use JPG, PNG, WebP, or GIF.']);
+                exit;
+            }
+            $avatarDir = __DIR__ . '/../uploads/avatars';
+            if (!is_dir($avatarDir)) {
+                mkdir($avatarDir, 0775, true);
+            }
+            $safeUid = preg_replace('/[^a-zA-Z0-9_-]/', '_', $uid);
+            $fileName = 'avatar_' . $safeUid . '_' . time() . '.' . $mimeMap[$mime];
+            if (!move_uploaded_file($tmpPath, $avatarDir . '/' . $fileName)) {
+                http_response_code(500);
+                echo json_encode(['success' => false, 'error' => 'Could not save uploaded profile picture.']);
+                exit;
+            }
+            $avatarUrl = 'uploads/avatars/' . $fileName;
+        } elseif ($removeAvatar) {
+            $avatarUrl = '';
         }
 
         if (!empty($newPassword)) {
@@ -247,18 +314,18 @@ try {
                 exit;
             }
             $hash = password_hash($newPassword, PASSWORD_BCRYPT);
-            $stmt = $db->prepare("UPDATE users SET name = :name, phone = :phone, division = :division, district = :district, upazilla = :upazilla, team_name = :team_name, password_hash = :hash WHERE id = :id");
+            $stmt = $db->prepare("UPDATE users SET name = :name, phone = :phone, division = :division, district = :district, upazilla = :upazilla, team_name = :team_name, avatar_url = :avatar_url, password_hash = :hash WHERE id = :id");
             $stmt->execute([
                 ':name' => $name, ':phone' => $phone, ':division' => $division,
                 ':district' => $district, ':upazilla' => $upazilla, ':team_name' => $teamName,
-                ':hash' => $hash, ':id' => $uid
+                ':avatar_url' => $avatarUrl, ':hash' => $hash, ':id' => $uid
             ]);
         } else {
-            $stmt = $db->prepare("UPDATE users SET name = :name, phone = :phone, division = :division, district = :district, upazilla = :upazilla, team_name = :team_name WHERE id = :id");
+            $stmt = $db->prepare("UPDATE users SET name = :name, phone = :phone, division = :division, district = :district, upazilla = :upazilla, team_name = :team_name, avatar_url = :avatar_url WHERE id = :id");
             $stmt->execute([
                 ':name' => $name, ':phone' => $phone, ':division' => $division,
                 ':district' => $district, ':upazilla' => $upazilla, ':team_name' => $teamName,
-                ':id' => $uid
+                ':avatar_url' => $avatarUrl, ':id' => $uid
             ]);
         }
 

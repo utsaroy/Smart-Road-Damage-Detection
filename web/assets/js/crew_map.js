@@ -236,11 +236,15 @@ function updateCrewMapMarkers(reports) {
 
     // Auto-fit bounds so all hazards AND the crew location marker are framed comfortably!
     if (validLatLngs.length > 0 && !window._crewDeepLinkHandled && !window._crewUserInteracted) {
-        const bounds = L.latLngBounds(validLatLngs);
-        if (currentCrewCoords) {
-            bounds.extend(currentCrewCoords);
+        try {
+            const bounds = L.latLngBounds(validLatLngs);
+            if (currentCrewCoords) {
+                bounds.extend(currentCrewCoords);
+            }
+            crewHazardMap.fitBounds(bounds, { padding: [45, 45], maxZoom: 16 });
+        } catch (e) {
+            // Map container may be hidden (display: none) when another sidebar view is active
         }
-        crewHazardMap.fitBounds(bounds, { padding: [45, 45], maxZoom: 16 });
     }
 
     // Refresh live distance to nearest hazard
