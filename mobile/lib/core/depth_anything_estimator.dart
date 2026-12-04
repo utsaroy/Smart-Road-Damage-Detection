@@ -77,8 +77,7 @@ class DepthEstimationResult {
 // Backward-compatibility alias
 typedef MidasEstimationResult = DepthEstimationResult;
 
-/// Monocular depth estimation service supporting Depth Anything V2 (518x518)
-/// with fallback to MiDaS Small (256x256).
+/// Monocular depth estimation service powered by Depth Anything V2 (518x518).
 /// Runs on-demand when potholes are detected to estimate relative cavity depth
 /// and generate a 2D colorized disparity relief map.
 class DepthAnythingEstimator {
@@ -88,7 +87,6 @@ class DepthAnythingEstimator {
 
   static const String primaryModelPath =
       'assets/models/depth_anything_v2.tflite';
-  static const String fallbackModelPath = 'assets/models/midas_small.tflite';
 
   // Calibration factor K based on smartphone camera height (~1.2-1.6m) and downward pitch (~45 deg)
   static const double calibrationK = 18.5;
@@ -111,7 +109,7 @@ class DepthAnythingEstimator {
   String? get initError => _initError;
   String get activeModelName => _activeModelName;
 
-  /// Initializes Depth Anything V2 interpreter (falls back to MiDaS if unavailable)
+  /// Initializes Depth Anything V2 interpreter
   Future<bool> initialize() async {
     if (_isInitialized && _interpreter != null) return true;
     if (_isInitializing) {
@@ -154,40 +152,13 @@ class DepthAnythingEstimator {
       _isInitializing = false;
       debugPrint('[DepthAnythingEstimator] Depth Anything V2 loaded (518x518)!');
       return true;
-    } catch (e) {
+    } catch (e, stack) {
+      _initError = e.toString();
+      _isInitialized = false;
+      _isInitializing = false;
       debugPrint(
-          '[DepthAnythingEstimator] Primary model load failed ($e), falling back to $fallbackModelPath...');
-      try {
-        _interpreter =
-            await Interpreter.fromAsset(fallbackModelPath, options: options);
-        _activeModelName = 'MiDaS Small';
-        _inputWidth = 256;
-        _inputHeight = 256;
-
-        try {
-          final appDir = await getApplicationDocumentsDirectory();
-          final modelDir = Directory(p.join(appDir.path, 'models'));
-          if (!modelDir.existsSync()) modelDir.createSync(recursive: true);
-          final cached = File(p.join(modelDir.path, 'midas_small.tflite'));
-          if (!cached.existsSync() || cached.lengthSync() < 1000) {
-            final data = await rootBundle.load(fallbackModelPath);
-            await cached.writeAsBytes(data.buffer.asUint8List(), flush: true);
-          }
-          _cachedModelPath = cached.path;
-        } catch (_) {}
-
-        _isInitialized = true;
-        _isInitializing = false;
-        debugPrint('[DepthAnythingEstimator] Fallback MiDaS loaded (256x256)!');
-        return true;
-      } catch (fallbackErr, stack) {
-        _initError = fallbackErr.toString();
-        _isInitialized = false;
-        _isInitializing = false;
-        debugPrint(
-            '[DepthAnythingEstimator] Both depth models failed to initialize: $fallbackErr\n$stack');
-        return false;
-      }
+          '[DepthAnythingEstimator] Depth Anything V2 failed to initialize: $e\n$stack');
+      return false;
     }
   }
 

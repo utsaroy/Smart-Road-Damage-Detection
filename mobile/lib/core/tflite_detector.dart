@@ -121,13 +121,12 @@ class ModelLoadResult {
 }
 
 /// Dynamic service managing YOLO on-device model lifecycle,
-/// supporting both bundled best.tflite and user-browsed custom models.
+/// supporting both bundled RTT_float32.tflite and user-browsed custom models.
 class TFLiteDetector extends ChangeNotifier {
   static final TFLiteDetector instance = TFLiteDetector._internal();
   TFLiteDetector._internal();
 
   static const String modelAssetPath = 'assets/models/RTT_float32.tflite';
-  static const String alternativeModelAssetPath = 'assets/models/best.tflite';
 
   Interpreter? _interpreter;
   bool _isInitialized = false;
@@ -194,21 +193,12 @@ class TFLiteDetector extends ChangeNotifier {
         _interpreter = Interpreter.fromFile(file, options: options);
         _fileSizeBytes = file.lengthSync();
       } else {
-        try {
-          debugPrint(
-              'TFLiteDetector: Initializing bundled model from $modelAssetPath...');
-          _interpreter =
-              await Interpreter.fromAsset(modelAssetPath, options: options);
-          _activeModelPath = modelAssetPath;
-          _activeModelName = 'RTT_float32.tflite';
-        } catch (rttErr) {
-          debugPrint(
-              'TFLiteDetector: Falling back to $alternativeModelAssetPath: $rttErr');
-          _interpreter = await Interpreter.fromAsset(alternativeModelAssetPath,
-              options: options);
-          _activeModelPath = alternativeModelAssetPath;
-          _activeModelName = 'best.tflite';
-        }
+        debugPrint(
+            'TFLiteDetector: Initializing bundled model from $modelAssetPath...');
+        _interpreter =
+            await Interpreter.fromAsset(modelAssetPath, options: options);
+        _activeModelPath = modelAssetPath;
+        _activeModelName = 'RTT_float32.tflite';
         _isCustomModel = false;
         _fileSizeBytes = 0;
       }
@@ -427,7 +417,7 @@ class TFLiteDetector extends ChangeNotifier {
     }
   }
 
-  /// Reset active model back to bundled assets/models/best.tflite
+  /// Reset active model back to bundled assets/models/RTT_float32.tflite
   Future<void> resetToDefaultModel() async {
     _interpreter?.close();
     _interpreter = null;
