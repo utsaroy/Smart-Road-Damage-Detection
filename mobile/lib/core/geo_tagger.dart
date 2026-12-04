@@ -213,7 +213,7 @@ class GeoTagger {
       );
       final resp = await http.get(
         uri,
-        headers: {'User-Agent': 'RoadGuard-SmartRoadHazard/1.0'},
+        headers: {'User-Agent': 'SorokSurokkha-SmartRoadHazard/1.0'},
       ).timeout(const Duration(milliseconds: 1800));
 
       if (resp.statusCode != 200) return base;

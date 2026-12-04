@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_config.dart';
@@ -34,6 +35,72 @@ class UserProfile {
 class AuthService extends ChangeNotifier {
   static final AuthService instance = AuthService._internal();
   AuthService._internal();
+
+  /// Maps raw Supabase/network exceptions to concise [LocaleService] keys
+  /// so API internals and status payloads are never shown directly to users.
+  static String errorKeyFor(Object error, {bool isSignUp = false}) {
+    final String code;
+    final String msg;
+    final String statusCode;
+
+    if (error is AuthException) {
+      code = (error.code ?? '').toLowerCase();
+      msg = error.message.toLowerCase();
+      statusCode = (error.statusCode ?? '').toLowerCase();
+    } else {
+      code = '';
+      msg = error.toString().toLowerCase();
+      statusCode = '';
+    }
+
+    if (code == 'invalid_credentials' ||
+        msg.contains('invalid login credentials') ||
+        msg.contains('invalid_credentials')) {
+      return 'auth_err_invalid_credentials';
+    }
+    if (code == 'email_not_confirmed' || msg.contains('email not confirmed')) {
+      return 'auth_err_email_not_confirmed';
+    }
+    if (code == 'user_already_exists' ||
+        code == 'email_exists' ||
+        msg.contains('already registered') ||
+        msg.contains('already exists')) {
+      return 'auth_err_user_exists';
+    }
+    if (error is AuthWeakPasswordException ||
+        code == 'weak_password' ||
+        msg.contains('password should be at least')) {
+      return 'auth_err_weak_password';
+    }
+    if (code == 'invalid_email' ||
+        msg.contains('unable to validate email') ||
+        (code == 'validation_failed' && msg.contains('email'))) {
+      return 'auth_err_invalid_email';
+    }
+    if (code == 'over_request_rate_limit' ||
+        code == 'over_email_send_rate_limit' ||
+        statusCode == '429' ||
+        msg.contains('rate limit') ||
+        msg.contains('too many requests')) {
+      return 'auth_err_rate_limit';
+    }
+    if (code == 'user_banned' || msg.contains('user is banned')) {
+      return 'auth_err_user_banned';
+    }
+    if (code == 'signup_disabled' || msg.contains('signups not allowed')) {
+      return 'auth_err_signup_disabled';
+    }
+    if (error is AuthRetryableFetchException ||
+        error is SocketException ||
+        error is TimeoutException ||
+        msg.contains('socketexception') ||
+        msg.contains('failed host lookup') ||
+        msg.contains('timed out') ||
+        msg.contains('connection')) {
+      return 'auth_err_network';
+    }
+    return isSignUp ? 'auth_err_signup_failed' : 'auth_err_signin_failed';
+  }
 
   StreamSubscription<AuthState>? _authSubscription;
   UserProfile? _currentProfile;

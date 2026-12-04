@@ -20,7 +20,7 @@ class LocaleService extends ChangeNotifier {
   bool get isInitialized => _isInitialized;
 
   /// App name based on active locale
-  String get appName => isBangla ? 'সড়ক সুরক্ষা' : 'RoadGuard';
+  String get appName => isBangla ? 'সড়ক সুরক্ষা' : 'Sorok Surokkha';
 
   /// Initialize and load saved language preference from SQLite
   Future<void> init() async {
@@ -219,7 +219,7 @@ class LocaleService extends ChangeNotifier {
 
   static const Map<String, String> _englishStrings = {
     // App Branding & Navigation
-    'app_name': 'RoadGuard',
+    'app_name': 'Sorok Surokkha',
     'app_name_bangla': 'সড়ক সুরক্ষা',
     'tagline': 'AI-Powered Road Hazard Detection',
     'nav_home': 'Home',
@@ -339,6 +339,35 @@ class LocaleService extends ChangeNotifier {
     'authority_server': 'Authority Server URL',
     'offline_first_banner': 'Offline-first: Data is queued locally and synced when online.',
     'logout': 'Sign Out',
+
+    // Auth Screens (Login & Sign Up)
+    'auth_brand_title': 'Sorok Surokkha',
+    'auth_subtitle': 'Smart Road Hazard Detection & Authority Sync',
+    'email_label': 'Email Address',
+    'email_required': 'Please enter your email',
+    'email_invalid': 'Enter a valid email',
+    'password_label': 'Password',
+    'password_min_length': 'Password must be at least 6 characters',
+    'sign_in': 'Sign In',
+    'no_account_prompt': "Don't have an account? ",
+    'sign_up': 'Sign Up',
+    'signup_title': 'Create Account',
+    'signup_subtitle': 'Join citizen reporters and road authorities in improving road safety.',
+    'full_name_label': 'Full Name',
+    'name_required': 'Please enter your name',
+    'create_account': 'Create Account',
+    'signup_success': 'Account created successfully! Welcome to Sorok Surokkha.',
+    'auth_err_invalid_credentials': 'Incorrect email or password.',
+    'auth_err_email_not_confirmed': 'Please verify your email before signing in.',
+    'auth_err_user_exists': 'An account with this email already exists.',
+    'auth_err_weak_password': 'Password is too weak. Use at least 6 characters.',
+    'auth_err_invalid_email': 'Please enter a valid email address.',
+    'auth_err_rate_limit': 'Too many attempts. Please wait a moment and try again.',
+    'auth_err_user_banned': 'This account is currently suspended.',
+    'auth_err_signup_disabled': 'New sign-ups are currently disabled.',
+    'auth_err_network': 'No internet connection. Please check your network.',
+    'auth_err_signin_failed': 'Unable to sign in. Please try again.',
+    'auth_err_signup_failed': 'Unable to create account. Please try again.',
   };
 
   static const Map<String, String> _banglaStrings = {
@@ -463,6 +492,35 @@ class LocaleService extends ChangeNotifier {
     'authority_server': 'কর্তৃপক্ষ সার্ভার ইউআরএল',
     'offline_first_banner': 'অফলাইন-ফার্স্ট: ইন্টারনেট না থাকলে তথ্য স্থানীয়ভাবে জমা থাকে এবং পরে স্বয়ংক্রিয়ভাবে সিঙ্ক হয়।',
     'logout': 'লগআউট',
+
+    // Auth Screens (Login & Sign Up)
+    'auth_brand_title': 'সড়ক সুরক্ষা',
+    'auth_subtitle': 'স্মার্ট সড়ক ঝুঁকি সনাক্তকরণ ও কর্তৃপক্ষ সিঙ্ক',
+    'email_label': 'ইমেইল ঠিকানা',
+    'email_required': 'অনুগ্রহ করে আপনার ইমেইল লিখুন',
+    'email_invalid': 'সঠিক ইমেইল ঠিকানা দিন',
+    'password_label': 'পাসওয়ার্ড',
+    'password_min_length': 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে',
+    'sign_in': 'সাইন ইন',
+    'no_account_prompt': 'অ্যাকাউন্ট নেই? ',
+    'sign_up': 'সাইন আপ',
+    'signup_title': 'অ্যাকাউন্ট তৈরি করুন',
+    'signup_subtitle': 'নিরাপদ সড়ক গড়ে তুলতে নাগরিক ও সড়ক কর্তৃপক্ষের সাথে যুক্ত হোন।',
+    'full_name_label': 'পূর্ণ নাম',
+    'name_required': 'অনুগ্রহ করে আপনার নাম লিখুন',
+    'create_account': 'অ্যাকাউন্ট তৈরি করুন',
+    'signup_success': 'অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে! সড়ক সুরক্ষায় স্বাগতম।',
+    'auth_err_invalid_credentials': 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।',
+    'auth_err_email_not_confirmed': 'সাইন ইন করার আগে আপনার ইমেইল যাচাই করুন।',
+    'auth_err_user_exists': 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট তৈরি আছে।',
+    'auth_err_weak_password': 'পাসওয়ার্ডটি দুর্বল। কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।',
+    'auth_err_invalid_email': 'সঠিক ইমেইল ঠিকানা দিন।',
+    'auth_err_rate_limit': 'অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+    'auth_err_user_banned': 'এই অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।',
+    'auth_err_signup_disabled': 'নতুন অ্যাকাউন্ট তৈরি সাময়িকভাবে বন্ধ আছে।',
+    'auth_err_network': 'ইন্টারনেট সংযোগ নেই। অনুগ্রহ করে নেটওয়ার্ক পরীক্ষা করুন।',
+    'auth_err_signin_failed': 'সাইন ইন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+    'auth_err_signup_failed': 'অ্যাকাউন্ট তৈরি করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
   };
 }
 

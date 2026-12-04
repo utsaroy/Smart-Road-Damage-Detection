@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../core/theme.dart';
 import '../core/auth_service.dart';
+import '../core/locale_service.dart';
+import '../widgets/brand_logo_badge.dart';
+import '../widgets/language_toggle_pill.dart';
 import 'signup_screen.dart';
 
 /// Modern, glassmorphic sign-in screen matching the app's visual identity.
@@ -19,7 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
-  String? _errorMessage;
+  String? _errorKey;
 
   @override
   void dispose() {
@@ -32,7 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
     HapticFeedback.lightImpact();
 
-    setState(() => _errorMessage = null);
+    setState(() => _errorKey = null);
 
     try {
       await AuthService.instance.signIn(
@@ -42,7 +45,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = e.toString().replaceAll('Exception: ', '').replaceAll('AuthException: ', '');
+          _errorKey = AuthService.errorKeyFor(e, isSignUp: false);
         });
       }
     }
@@ -55,71 +58,62 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-            child: ListenableBuilder(
-              listenable: auth,
-              builder: (context, _) {
-                return Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // App Badge & Icon
-                      Center(
-                        child: Container(
-                          width: 84,
-                          height: 84,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [AppTheme.primary, AppTheme.electricViolet],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([auth, LocaleService.instance]),
+          builder: (context, _) {
+            final loc = LocaleService.instance;
+            return Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [LanguageTogglePill()],
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 16,
+                      ),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // App Logo
+                            const Center(
+                              child: BrandLogoBadge(size: 92, radius: 24),
                             ),
-                            borderRadius: BorderRadius.circular(24),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppTheme.primary.withValues(alpha: 0.40),
-                                blurRadius: 24,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.alt_route_rounded,
-                            size: 44,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
+                            const SizedBox(height: 18),
 
-                      // Title
-                      const Text(
-                        'Amar Path',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppTheme.textPrimary,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Smart Road Hazard Detection & Authority Sync',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 36),
+                            // Title
+                            Text(
+                              loc.t('auth_brand_title'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              loc.t('auth_subtitle'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AppTheme.textSecondary,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 32),
 
                       // Error message if any
-                      if (_errorMessage != null) ...[
+                      if (_errorKey != null) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 10),
@@ -138,7 +132,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  _errorMessage!,
+                                  loc.t(_errorKey!),
                                   style: const TextStyle(
                                     color: AppTheme.danger,
                                     fontSize: 12,
@@ -159,7 +153,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         style: const TextStyle(
                             color: AppTheme.textPrimary, fontSize: 14),
                         decoration: InputDecoration(
-                          labelText: 'Email Address',
+                          labelText: loc.t('email_label'),
                           labelStyle: const TextStyle(color: AppTheme.textMuted),
                           prefixIcon: const Icon(Icons.email_outlined,
                               color: AppTheme.textMuted, size: 20),
@@ -183,10 +177,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         validator: (value) {
                           if (value == null || value.trim().isEmpty) {
-                            return 'Please enter your email';
+                            return loc.t('email_required');
                           }
                           if (!value.contains('@')) {
-                            return 'Enter a valid email';
+                            return loc.t('email_invalid');
                           }
                           return null;
                         },
@@ -200,7 +194,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         style: const TextStyle(
                             color: AppTheme.textPrimary, fontSize: 14),
                         decoration: InputDecoration(
-                          labelText: 'Password',
+                          labelText: loc.t('password_label'),
                           labelStyle: const TextStyle(color: AppTheme.textMuted),
                           prefixIcon: const Icon(Icons.lock_outline,
                               color: AppTheme.textMuted, size: 20),
@@ -237,7 +231,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         validator: (value) {
                           if (value == null || value.length < 6) {
-                            return 'Password must be at least 6 characters';
+                            return loc.t('password_min_length');
                           }
                           return null;
                         },
@@ -278,11 +272,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Text(
-                                  'Sign In',
-                                  style: TextStyle(
+                              : Text(
+                                  loc.t('sign_in'),
+                                  style: const TextStyle(
                                     fontSize: 15,
-                                     fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w700,
                                     color: Colors.white,
                                   ),
                                 ),
@@ -294,9 +288,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Text(
-                            "Don't have an account? ",
-                            style: TextStyle(
+                          Text(
+                            loc.t('no_account_prompt'),
+                            style: const TextStyle(
                                 color: AppTheme.textMuted, fontSize: 13),
                           ),
                           GestureDetector(
@@ -307,9 +301,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               );
                             },
-                            child: const Text(
-                              'Sign Up',
-                              style: TextStyle(
+                            child: Text(
+                              loc.t('sign_up'),
+                              style: const TextStyle(
                                 color: AppTheme.accentCyan,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
@@ -320,12 +314,15 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ],
                   ),
-                );
-              },
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-    );
+        ],
+      );
+    },
+  ),
+),
+);
   }
 }

@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../core/theme.dart';
 import '../core/auth_service.dart';
+import '../core/locale_service.dart';
+import '../widgets/brand_logo_badge.dart';
+import '../widgets/language_toggle_pill.dart';
 
 /// Screen allowing new citizens and road authorities to register accounts
 class SignUpScreen extends StatefulWidget {
@@ -19,7 +22,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
-  String? _errorMessage;
+  String? _errorKey;
 
   @override
   void dispose() {
@@ -34,7 +37,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     HapticFeedback.lightImpact();
 
     setState(() {
-      _errorMessage = null;
+      _errorKey = null;
     });
 
     try {
@@ -46,8 +49,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Account created successfully! Welcome to Amar Path.'),
+          SnackBar(
+            content: Text(LocaleService.instance.t('signup_success')),
             backgroundColor: AppTheme.accentCyan,
             behavior: SnackBarBehavior.floating,
           ),
@@ -58,10 +61,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = e
-              .toString()
-              .replaceAll('Exception: ', '')
-              .replaceAll('AuthException: ', '');
+          _errorKey = AuthService.errorKeyFor(e, isSignUp: true);
         });
       }
     }
@@ -81,41 +81,62 @@ class _SignUpScreenState extends State<SignUpScreen> {
               color: AppTheme.textPrimary, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: 16),
+            child: Center(child: LanguageTogglePill()),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
             child: ListenableBuilder(
-              listenable: auth,
+              listenable: Listenable.merge([auth, LocaleService.instance]),
               builder: (context, _) {
+                final loc = LocaleService.instance;
                 return Form(
                   key: _formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Header
-                      const Text(
-                        'Create Account',
-                        style: TextStyle(
-                          color: AppTheme.textPrimary,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Join citizen reporters and road authorities in improving road safety.',
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 13,
-                        ),
+                      // Branded Header
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const BrandLogoBadge(size: 58, radius: 16),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  loc.t('signup_title'),
+                                  style: const TextStyle(
+                                    color: AppTheme.textPrimary,
+                                    fontSize: 25,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  loc.t('signup_subtitle'),
+                                  style: const TextStyle(
+                                    color: AppTheme.textSecondary,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 28),
 
                       // Error message
-                      if (_errorMessage != null) ...[
+                      if (_errorKey != null) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 10),
@@ -134,7 +155,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  _errorMessage!,
+                                  loc.t(_errorKey!),
                                   style: const TextStyle(
                                     color: AppTheme.danger,
                                     fontSize: 12,
@@ -154,7 +175,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         style: const TextStyle(
                             color: AppTheme.textPrimary, fontSize: 14),
                         decoration: InputDecoration(
-                          labelText: 'Full Name',
+                          labelText: loc.t('full_name_label'),
                           labelStyle: const TextStyle(color: AppTheme.textMuted),
                           prefixIcon: const Icon(Icons.person_outline,
                               color: AppTheme.textMuted, size: 20),
@@ -177,7 +198,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           ),
                         ),
                         validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Please enter your name'
+                            ? loc.t('name_required')
                             : null,
                       ),
                       const SizedBox(height: 14),
@@ -189,7 +210,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         style: const TextStyle(
                             color: AppTheme.textPrimary, fontSize: 14),
                         decoration: InputDecoration(
-                          labelText: 'Email Address',
+                          labelText: loc.t('email_label'),
                           labelStyle: const TextStyle(color: AppTheme.textMuted),
                           prefixIcon: const Icon(Icons.email_outlined,
                               color: AppTheme.textMuted, size: 20),
@@ -213,9 +234,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         ),
                         validator: (v) {
                           if (v == null || v.trim().isEmpty) {
-                            return 'Please enter your email';
+                            return loc.t('email_required');
                           }
-                          if (!v.contains('@')) return 'Enter a valid email';
+                          if (!v.contains('@')) return loc.t('email_invalid');
                           return null;
                         },
                       ),
@@ -228,7 +249,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         style: const TextStyle(
                             color: AppTheme.textPrimary, fontSize: 14),
                         decoration: InputDecoration(
-                          labelText: 'Password',
+                          labelText: loc.t('password_label'),
                           labelStyle: const TextStyle(color: AppTheme.textMuted),
                           prefixIcon: const Icon(Icons.lock_outline,
                               color: AppTheme.textMuted, size: 20),
@@ -264,7 +285,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           ),
                         ),
                         validator: (v) => (v == null || v.length < 6)
-                            ? 'Password must be at least 6 characters'
+                            ? loc.t('password_min_length')
                             : null,
                       ),
                       const SizedBox(height: 28),
@@ -303,9 +324,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Text(
-                                  'Create Account',
-                                  style: TextStyle(
+                              : Text(
+                                  loc.t('create_account'),
+                                  style: const TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700,
                                     color: Colors.white,
