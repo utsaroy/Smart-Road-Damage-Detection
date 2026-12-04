@@ -142,14 +142,33 @@ class _MainShellState extends State<MainShell> {
                               if (!context.mounted) return;
 
                               if (result != null) {
-                                // Switch to Saved (Captures) tab so user sees their new capture immediately
-                                setState(() => _currentIndex = 1);
+                                final outcome = result.saveOutcome;
+                                if (outcome == DetectionSaveOutcome.votedResolve) {
+                                  return;
+                                }
+
+                                if (outcome == DetectionSaveOutcome.savedNew) {
+                                  // Switch to Saved (Captures) tab so user sees their new capture immediately
+                                  setState(() => _currentIndex = 1);
+                                } else if (outcome ==
+                                    DetectionSaveOutcome.verifiedExisting) {
+                                  final parentId = result.report.parentReportId;
+                                  final parentInSaved = parentId != null &&
+                                      ReportRepository.instance.savedCaptures
+                                          .any((r) => r.id == parentId);
+                                  if (parentInSaved) {
+                                    setState(() => _currentIndex = 1);
+                                  }
+                                }
 
                                 final isNoDamage =
+                                    outcome == DetectionSaveOutcome.noDamage ||
                                     result.report.damageType.toLowerCase() ==
                                         'no damage detected' ||
                                     result.report.damageType.toLowerCase() ==
                                         'clear road';
+                                final isVerified =
+                                    outcome == DetectionSaveOutcome.verifiedExisting;
 
                                 final damageDesc = locale
                                     .translateDamageType(result.report.damageType);
@@ -161,7 +180,7 @@ class _MainShellState extends State<MainShell> {
                                     content: Row(
                                       children: [
                                         Icon(
-                                          isNoDamage
+                                          isNoDamage || isVerified
                                               ? Icons.check_circle_outline
                                               : Icons.warning_amber_rounded,
                                           color: Colors.white,
@@ -170,7 +189,9 @@ class _MainShellState extends State<MainShell> {
                                         const SizedBox(width: 10),
                                         Expanded(
                                           child: Text(
-                                            isNoDamage
+                                            isVerified
+                                                ? locale.t('verification_merged')
+                                                : isNoDamage
                                                 ? (locale.isBangla
                                                     ? 'স্ক্যান সম্পন্ন: কোনো রাস্তার ক্ষতি পাওয়া যায়নি'
                                                     : 'Scan complete: No road damage detected')
@@ -184,7 +205,7 @@ class _MainShellState extends State<MainShell> {
                                         ),
                                       ],
                                     ),
-                                    backgroundColor: isNoDamage
+                                    backgroundColor: isNoDamage || isVerified
                                         ? AppTheme.severityLow
                                         : AppTheme.severityHigh,
                                     behavior: SnackBarBehavior.floating,

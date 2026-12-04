@@ -18,7 +18,13 @@ class ReportRepository extends ChangeNotifier {
 
   ReportRepository._internal() {
     _initializeSampleData();
+    AuthService.instance.addListener(_onAuthChanged);
     init();
+  }
+
+  void _onAuthChanged() {
+    _recalculateStats();
+    notifyListeners();
   }
 
   late List<DamageReport> _reports;
@@ -98,6 +104,18 @@ class ReportRepository extends ChangeNotifier {
         lower == 'safe' ||
         lower.contains('no_damage');
   }
+
+  /// Returns only the current user's valid hazard reports for the Saved page
+  /// and Profile stats: excludes community reports, clean-road scans,
+  /// child merge duplicates, and rejected/false detections.
+  List<DamageReport> get savedCaptures => userCaptures.where((r) {
+        if (r.isRejected || r.isFalseDetection) return false;
+        if (isNoDamageType(r.damageType)) return false;
+        if (r.parentReportId != null && r.parentReportId!.isNotEmpty) {
+          return false;
+        }
+        return true;
+      }).toList();
 
   List<DamageReport> get detectedReports => _reports
       .where((r) => !r.isRejected && !isNoDamageType(r.damageType))
@@ -535,11 +553,10 @@ class ReportRepository extends ChangeNotifier {
   }
 
   void _recalculateStats() {
-    final resolvedCount = _reports.where((r) => r.isResolved).length;
-    final detectedCount = _reports
-        .where((r) => !r.isClosed && !isNoDamageType(r.damageType))
-        .length;
-    final pendingCount = _reports.where((r) {
+    final mine = savedCaptures;
+    final resolvedCount = mine.where((r) => r.isResolved).length;
+    final detectedCount = mine.where((r) => !r.isClosed).length;
+    final pendingCount = mine.where((r) {
       if (r.isClosed) return false;
       final s = r.status.toLowerCase();
       return r.isPendingResolution ||
@@ -551,7 +568,7 @@ class ReportRepository extends ChangeNotifier {
     }).length;
 
     _stats = UserStats(
-      totalCaptures: _reports.length,
+      totalCaptures: mine.length,
       detectedDamages: detectedCount + resolvedCount,
       pendingProcessing: pendingCount,
       resolvedIssues: resolvedCount,
@@ -742,6 +759,7 @@ class ReportRepository extends ChangeNotifier {
       );
 
       _reports[idx] = updated;
+      _recalculateStats();
       notifyListeners();
       await DatabaseService.instance.updateReport(updated);
       if (syncRemote) {
@@ -810,6 +828,7 @@ class ReportRepository extends ChangeNotifier {
       );
 
       _reports[idx] = updated;
+      _recalculateStats();
       notifyListeners();
       await DatabaseService.instance.updateReport(updated);
       if (syncRemote) {
@@ -824,6 +843,7 @@ class ReportRepository extends ChangeNotifier {
     final idx = _reports.indexWhere((r) => r.id == report.id);
     if (idx != -1) {
       _reports[idx] = report;
+      _recalculateStats();
       notifyListeners();
     }
     await DatabaseService.instance.insertReport(report);

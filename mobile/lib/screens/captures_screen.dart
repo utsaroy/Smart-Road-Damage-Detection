@@ -67,7 +67,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
     return ListenableBuilder(
       listenable: Listenable.merge([repo, loc]),
       builder: (context, _) {
-        final reports = _getFilteredReports(repo.reports);
+        final reports = _getFilteredReports(repo.savedCaptures);
 
         return Scaffold(
           backgroundColor: AppTheme.background,

@@ -253,7 +253,7 @@ class _HomeScreenState extends State<HomeScreen>
         final effectiveLocation = _userLocation;
         final nearbyHazards = repo.getNearbyHazards(effectiveLocation);
         final mapHazards = repo.getMapHazardItems(effectiveLocation);
-        final userCaptureCount = repo.userCaptures.length;
+        final userCaptureCount = repo.savedCaptures.length;
 
         final displayedHazards = nearbyHazards.where((h) {
           if (_searchQuery.isNotEmpty) {

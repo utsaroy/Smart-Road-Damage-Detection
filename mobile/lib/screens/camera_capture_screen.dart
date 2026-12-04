@@ -627,21 +627,20 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
 
           if (action == 'confirm') {
             // Upvote existing hazard and append new photo to its historical gallery
+            // without creating a duplicate child record in Saved.
             await ReportRepository.instance.upvoteHazard(
               bestCandidate.id,
               photoPath: report.imagePath,
               syncRemote: false,
             );
-            // Save verification record linked to parent
-            final linkedReport = report.copyWith(parentReportId: bestCandidate.id);
-            await ReportRepository.instance.addReport(linkedReport);
             SyncService.instance.syncNow();
 
             await _popSafely(DetectionResult(
-              report: linkedReport,
+              report: report.copyWith(parentReportId: bestCandidate.id),
               confidence: result.confidence,
               isRealLocation: result.isRealLocation,
               imageSource: result.imageSource,
+              saveOutcome: DetectionSaveOutcome.verifiedExisting,
             ));
             return;
           } else if (action == 'resolve_vote') {
@@ -660,7 +659,13 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                 ),
               );
             }
-            await _popSafely(result);
+            await _popSafely(DetectionResult(
+              report: report,
+              confidence: result.confidence,
+              isRealLocation: result.isRealLocation,
+              imageSource: result.imageSource,
+              saveOutcome: DetectionSaveOutcome.votedResolve,
+            ));
             return;
           }
         }
@@ -693,6 +698,18 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     }
 
     if (!mounted || _isExiting) return;
+    if (isNoDamage) {
+      // Do not persist clean-road scans into Saved or SQLite.
+      await _popSafely(DetectionResult(
+        report: report,
+        confidence: 0.0,
+        isRealLocation: result.isRealLocation,
+        imageSource: result.imageSource,
+        saveOutcome: DetectionSaveOutcome.noDamage,
+      ));
+      return;
+    }
+
     // Default: Save new report & sync with Supabase
     await ReportRepository.instance.addReport(report);
     SyncService.instance.syncNow();

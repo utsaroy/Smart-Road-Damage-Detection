@@ -224,10 +224,10 @@ class ProfileScreen extends StatelessWidget {
                         iconColor: AppTheme.aiLavender,
                       ),
                       const SizedBox(height: 12),
-                      if (repo.reports.isEmpty)
+                      if (repo.savedCaptures.isEmpty)
                         _buildEmptyActivityCard()
                       else
-                        ...repo.reports
+                        ...repo.savedCaptures
                             .take(4)
                             .map(
                               (report) => Padding(
@@ -547,7 +547,7 @@ class ProfileScreen extends StatelessWidget {
   /// Damage Type Pie Chart
   Widget _buildDamageDistributionChart(ReportRepository repo) {
     final Map<String, int> data = {};
-    for (final r in repo.reports) {
+    for (final r in repo.savedCaptures) {
       if (r.damageType.isNotEmpty &&
           r.damageType.toLowerCase() != 'no damage detected' &&
           r.damageType.toLowerCase() != 'clear road') {
@@ -697,7 +697,7 @@ class ProfileScreen extends StatelessWidget {
       'Medium': 0,
       'Low': 0,
     };
-    for (final r in repo.reports) {
+    for (final r in repo.savedCaptures) {
       if (counts.containsKey(r.severity)) {
         counts[r.severity] = counts[r.severity]! + 1;
       }

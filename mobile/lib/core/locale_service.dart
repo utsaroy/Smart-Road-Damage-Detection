@@ -285,6 +285,7 @@ class LocaleService extends ChangeNotifier {
     'gallery_pick': 'Gallery',
     'camera_switch': 'Switch Camera',
     'flash_toggle': 'Flash',
+    'verification_merged': 'Verification merged into existing hazard (+1)',
 
     // Full Screen Map
     'full_map_title': 'Hazard Map',
@@ -438,6 +439,7 @@ class LocaleService extends ChangeNotifier {
     'gallery_pick': 'গ্যালারি',
     'camera_switch': 'ক্যামেরা পরিবর্তন',
     'flash_toggle': 'ফ্ল্যাশলাইট',
+    'verification_merged': 'বিদ্যমান ঝুঁকিতে আপনার যাচাইকরণ যুক্ত হয়েছে (+১)',
 
     // Full Screen Map
     'full_map_title': 'ঝুঁকি মানচিত্র',

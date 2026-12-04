@@ -782,18 +782,28 @@ class MapHazardItem {
   }
 }
 
+/// Outcome of post-detection handling on CameraCaptureScreen.
+enum DetectionSaveOutcome {
+  savedNew,
+  verifiedExisting,
+  votedResolve,
+  noDamage,
+}
+
 /// Result returned from Camera capture / simulated AI detection
 class DetectionResult {
   final DamageReport report;
   final double confidence;
   final bool isRealLocation;
   final String? imageSource;
+  final DetectionSaveOutcome saveOutcome;
 
   DetectionResult({
     required this.report,
     double? confidence,
     this.isRealLocation = true,
     this.imageSource,
+    this.saveOutcome = DetectionSaveOutcome.savedNew,
   }) : confidence = confidence ?? report.confidenceScore;
 }
 

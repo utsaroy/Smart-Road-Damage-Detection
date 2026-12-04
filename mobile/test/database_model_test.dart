@@ -233,6 +233,52 @@ void main() {
       repo.clearAllReports();
     });
 
+    test('ReportRepository.savedCaptures and stats include only own valid primary hazards', () async {
+      final repo = ReportRepository.instance;
+      repo.clearAllReports();
+
+      DamageReport makeReport({
+        required String id,
+        String damageType = 'Potholes',
+        String status = 'detected',
+        String reportedBy = 'You',
+        String? parentReportId,
+        bool isFalseDetection = false,
+      }) =>
+          DamageReport(
+            id: id,
+            damageType: damageType,
+            severity: 'High',
+            latitude: 23.81,
+            longitude: 90.41,
+            address: 'Road 1',
+            timestamp: DateTime.now(),
+            status: status,
+            confidenceScore: 0.90,
+            reportedBy: reportedBy,
+            parentReportId: parentReportId,
+            isFalseDetection: isFalseDetection,
+          );
+
+      await repo.addReport(makeReport(id: 'own-active', status: 'pending'));
+      await repo.addReport(makeReport(id: 'own-resolved', status: 'verified_repaired'));
+      await repo.addReport(makeReport(id: 'community-hazard', reportedBy: 'Community'));
+      await repo.addReport(makeReport(id: 'own-clean-road', damageType: 'No Damage Detected', status: 'resolved'));
+      await repo.addReport(makeReport(id: 'own-rejected', status: 'rejected'));
+      await repo.addReport(makeReport(id: 'own-false', isFalseDetection: true));
+      await repo.addReport(makeReport(id: 'own-child-merge', parentReportId: 'own-active'));
+
+      expect(repo.savedCaptures.map((r) => r.id).toSet(), {'own-active', 'own-resolved'});
+      expect(repo.stats.totalCaptures, 2);
+      expect(repo.stats.resolvedIssues, 1);
+      expect(repo.stats.detectedDamages, 2);
+
+      final defaultResult = DetectionResult(report: makeReport(id: 'res-default'));
+      expect(defaultResult.saveOutcome, DetectionSaveOutcome.savedNew);
+
+      repo.clearAllReports();
+    });
+
     test('HazardAlert toMap and fromMap round-trip', () {
       final now = DateTime.now();
       final alert = HazardAlert(
