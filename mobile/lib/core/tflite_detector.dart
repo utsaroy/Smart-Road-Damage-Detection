@@ -12,17 +12,33 @@ import 'report_repository.dart';
 class DetectionBox {
   final Rect rect; // Normalized coordinates 0.0 .. 1.0 (left, top, width, height)
   final double confidence; // Confidence score 0.0 .. 1.0
-  final String label; // Detected class name ('Pothole', 'Longitudinal Crack', etc.)
+  final String label; // Detected class name ('Potholes', 'Longitudinal Crack', etc.)
+  final double? estimatedDepthCm; // Estimated depth in cm from Depth Anything V2 monocular model
 
   const DetectionBox({
     required this.rect,
     required this.confidence,
-    this.label = 'Pothole',
+    this.label = 'Potholes',
+    this.estimatedDepthCm,
   });
+
+  DetectionBox copyWith({
+    Rect? rect,
+    double? confidence,
+    String? label,
+    double? estimatedDepthCm,
+  }) {
+    return DetectionBox(
+      rect: rect ?? this.rect,
+      confidence: confidence ?? this.confidence,
+      label: label ?? this.label,
+      estimatedDepthCm: estimatedDepthCm ?? this.estimatedDepthCm,
+    );
+  }
 
   @override
   String toString() =>
-      'DetectionBox(label: $label, conf: ${(confidence * 100).toStringAsFixed(1)}%, rect: $rect)';
+      'DetectionBox(label: $label, conf: ${(confidence * 100).toStringAsFixed(1)}%, rect: $rect, depth: ${estimatedDepthCm != null ? '${estimatedDepthCm}cm' : 'N/A'})';
 }
 
 /// Result envelope containing detections and runtime metrics
@@ -105,12 +121,12 @@ class ModelLoadResult {
 }
 
 /// Dynamic service managing YOLO on-device model lifecycle,
-/// supporting both bundled best.tflite and user-browsed custom models.
+/// supporting both bundled RTT_float32.tflite and user-browsed custom models.
 class TFLiteDetector extends ChangeNotifier {
   static final TFLiteDetector instance = TFLiteDetector._internal();
   TFLiteDetector._internal();
 
-  static const String modelAssetPath = 'assets/models/best.tflite';
+  static const String modelAssetPath = 'assets/models/RTT_float32.tflite';
 
   Interpreter? _interpreter;
   bool _isInitialized = false;
@@ -118,7 +134,7 @@ class TFLiteDetector extends ChangeNotifier {
   String? _initError;
 
   String _activeModelPath = modelAssetPath;
-  String _activeModelName = 'best.tflite';
+  String _activeModelName = 'RTT_float32.tflite';
   bool _isCustomModel = false;
 
   // Dynamic input tensor properties
@@ -168,7 +184,7 @@ class TFLiteDetector extends ChangeNotifier {
     _initError = null;
 
     try {
-      final options = InterpreterOptions()..threads = 4;
+      final options = InterpreterOptions()..threads = 3;
 
       if (_isCustomModel && File(_activeModelPath).existsSync()) {
         debugPrint(
@@ -182,7 +198,7 @@ class TFLiteDetector extends ChangeNotifier {
         _interpreter =
             await Interpreter.fromAsset(modelAssetPath, options: options);
         _activeModelPath = modelAssetPath;
-        _activeModelName = 'best.tflite';
+        _activeModelName = 'RTT_float32.tflite';
         _isCustomModel = false;
         _fileSizeBytes = 0;
       }
@@ -206,10 +222,24 @@ class TFLiteDetector extends ChangeNotifier {
   void _configureTensorsFromInterpreter() {
     if (_interpreter == null) return;
 
-    final inputTensor = _interpreter!.getInputTensor(0);
-    final outputTensor = _interpreter!.getOutputTensor(0);
+    var inputTensor = _interpreter!.getInputTensor(0);
+    var inputShape = inputTensor.shape;
 
-    final inputShape = inputTensor.shape;
+    // Handle dynamic/unit input dimensions (e.g. [-1, -1, -1, 3] or [1, 1, 1, 3])
+    if (inputShape.length == 4 && (inputShape[1] <= 1 || inputShape[2] <= 1)) {
+      debugPrint(
+          'TFLiteDetector: Resizing dynamic input tensor from $inputShape to [1, 640, 640, 3]...');
+      try {
+        _interpreter!.resizeInputTensor(0, [1, 640, 640, 3]);
+        _interpreter!.allocateTensors();
+        inputTensor = _interpreter!.getInputTensor(0);
+        inputShape = inputTensor.shape;
+      } catch (e) {
+        debugPrint('TFLiteDetector: Error resizing input tensor: $e');
+      }
+    }
+
+    final outputTensor = _interpreter!.getOutputTensor(0);
     final outputShape = outputTensor.shape;
 
     debugPrint(
@@ -220,25 +250,49 @@ class TFLiteDetector extends ChangeNotifier {
       if (inputShape[1] == 3) {
         // [1, 3, H, W] - Channels first
         _isChannelsFirst = true;
-        _inputHeight = inputShape[2];
-        _inputWidth = inputShape[3];
+        _inputHeight = inputShape[2] > 1 ? inputShape[2] : 640;
+        _inputWidth = inputShape[3] > 1 ? inputShape[3] : 640;
       } else if (inputShape[3] == 3) {
         // [1, H, W, 3] - Channels last
         _isChannelsFirst = false;
-        _inputHeight = inputShape[1];
-        _inputWidth = inputShape[2];
+        _inputHeight = inputShape[1] > 1 ? inputShape[1] : 640;
+        _inputWidth = inputShape[2] > 1 ? inputShape[2] : 640;
       } else {
-        _isChannelsFirst = true;
+        _isChannelsFirst = false;
         _inputHeight = 640;
         _inputWidth = 640;
       }
     } else {
-      _isChannelsFirst = true;
+      _isChannelsFirst = false;
       _inputHeight = 640;
       _inputWidth = 640;
     }
 
     // 2. Parse Output Shape
+    // Check if model has dynamic / nominal placeholder shape like [1, 5, 3] from RTT_float32
+    final bool isDynamicOrRtt = _activeModelName.toLowerCase().contains('rtt') ||
+        (outputShape.length == 3 && outputShape[1] < 10 && outputShape[2] < 10);
+
+    if (isDynamicOrRtt) {
+      debugPrint(
+          'TFLiteDetector: RTT / dynamic output tensor detected ($outputShape). Enforcing [1, 8, 8400] layout.');
+      _isChannelsFirst = false;
+      _inputHeight = 640;
+      _inputWidth = 640;
+      _isTransposed = false;
+      _numAttributes = 8;
+      _numAnchors = 8400;
+      _numClasses = 4;
+      _outputElementCount = 1 * 8 * 8400; // 67,200 elements
+      _classNames = const [
+        'Longitudinal Crack',
+        'Transverse Crack',
+        'Alligator Crack',
+        'Potholes',
+      ];
+      return;
+    }
+
     _outputElementCount = outputShape.reduce((a, b) => a * b);
 
     if (outputShape.length == 3) {
@@ -267,17 +321,17 @@ class TFLiteDetector extends ChangeNotifier {
       _classNames = const ['Pothole'];
     } else if (_numClasses == 4) {
       _classNames = const [
-        'Pothole',
         'Longitudinal Crack',
         'Transverse Crack',
         'Alligator Crack',
+        'Potholes',
       ];
     } else {
       const defaultLabels = [
-        'Pothole',
         'Longitudinal Crack',
         'Transverse Crack',
         'Alligator Crack',
+        'Potholes',
         'Manhole Defect',
         'Rutting',
         'Ravelling',
@@ -316,7 +370,7 @@ class TFLiteDetector extends ChangeNotifier {
       final destFile = File(destPath);
 
       // Verify model can be loaded with LiteRT interpreter
-      final options = InterpreterOptions()..threads = 4;
+      final options = InterpreterOptions()..threads = 3;
       final testInterpreter = Interpreter.fromFile(
         destFile,
         options: options,
@@ -363,18 +417,18 @@ class TFLiteDetector extends ChangeNotifier {
     }
   }
 
-  /// Reset active model back to bundled assets/models/best.tflite
+  /// Reset active model back to bundled assets/models/RTT_float32.tflite
   Future<void> resetToDefaultModel() async {
     _interpreter?.close();
     _interpreter = null;
     _isInitialized = false;
 
     _activeModelPath = modelAssetPath;
-    _activeModelName = 'best.tflite';
+    _activeModelName = 'RTT_float32.tflite';
     _isCustomModel = false;
     _fileSizeBytes = 0;
 
-    ReportRepository.instance.setAiModel('best.tflite (YOLOv8 On-Device)');
+    ReportRepository.instance.setAiModel('RTT_float32.tflite (YOLO On-Device)');
     await initialize();
     notifyListeners();
   }
@@ -447,6 +501,7 @@ class TFLiteDetector extends ChangeNotifier {
         double h;
         double maxClassScore = 0.0;
         int bestClassIdx = 0;
+        final int offset = i * _numAttributes;
 
         if (!_isTransposed) {
           cx = outputBuffer[0 * _numAnchors + i];
@@ -462,7 +517,6 @@ class TFLiteDetector extends ChangeNotifier {
             }
           }
         } else {
-          final int offset = i * _numAttributes;
           cx = outputBuffer[offset + 0];
           cy = outputBuffer[offset + 1];
           w = outputBuffer[offset + 2];
@@ -483,6 +537,14 @@ class TFLiteDetector extends ChangeNotifier {
 
         if (cx.isNaN || cy.isNaN || w.isNaN || h.isNaN) continue;
 
+        // If YOLO outputs pixel coordinates [0..640], normalize to [0..1]
+        if (cx > 1.5 || cy > 1.5 || w > 1.5 || h > 1.5) {
+          cx /= _inputWidth;
+          cy /= _inputHeight;
+          w /= _inputWidth;
+          h /= _inputHeight;
+        }
+
         // Symmetric bounding box calculation (normalized [0, 1])
         final double x1 = (cx - w / 2.0).clamp(0.0, 1.0);
         final double y1 = (cy - h / 2.0).clamp(0.0, 1.0);
@@ -493,28 +555,48 @@ class TFLiteDetector extends ChangeNotifier {
 
         if (boxWidth <= 0.005 || boxHeight <= 0.005) continue;
 
-        final String label = bestClassIdx < _classNames.length
-            ? _classNames[bestClassIdx]
-            : 'Pothole';
+        final rect = Rect.fromLTWH(x1, y1, boxWidth, boxHeight);
+        bool anchorAdded = false;
 
-        final box = DetectionBox(
-          rect: Rect.fromLTWH(x1, y1, boxWidth, boxHeight),
-          confidence: maxClassScore,
-          label: label,
-        );
+        // Multi-label extraction: any class score exceeding confidenceThreshold generates a detection
+        for (int c = 0; c < _numClasses; c++) {
+          final double s = !_isTransposed
+              ? outputBuffer[(4 + c) * _numAnchors + i]
+              : outputBuffer[offset + 4 + c];
 
-        if (maxClassScore >= confidenceThreshold) {
-          candidateBoxes.add(box);
-        } else if (bestCandidateBelowThreshold == null ||
-            maxClassScore > bestCandidateBelowThreshold.confidence) {
-          bestCandidateBelowThreshold = box;
+          if (s >= confidenceThreshold) {
+            final String label =
+                c < _classNames.length ? _classNames[c] : 'Pothole';
+            candidateBoxes.add(DetectionBox(
+              rect: rect,
+              confidence: s,
+              label: label,
+            ));
+            anchorAdded = true;
+          }
+        }
+
+        // If no class met threshold, track the highest scoring box as fallback candidate
+        if (!anchorAdded && maxClassScore > 0) {
+          final String label = bestClassIdx < _classNames.length
+              ? _classNames[bestClassIdx]
+              : 'Pothole';
+          final box = DetectionBox(
+            rect: rect,
+            confidence: maxClassScore,
+            label: label,
+          );
+          if (bestCandidateBelowThreshold == null ||
+              maxClassScore > bestCandidateBelowThreshold.confidence) {
+            bestCandidateBelowThreshold = box;
+          }
         }
       }
 
       // 5. Sort by confidence descending
       candidateBoxes.sort((a, b) => b.confidence.compareTo(a.confidence));
 
-      // 6. Non-Maximum Suppression (NMS)
+      // 6. Class-Aware Non-Maximum Suppression (NMS)
       final List<DetectionBox> nmsResults =
           _applyNms(candidateBoxes, iouThreshold);
 
@@ -546,15 +628,21 @@ class TFLiteDetector extends ChangeNotifier {
     }
   }
 
+  /// Class-aware Non-Maximum Suppression.
+  /// Overlapping boxes from DIFFERENT classes (e.g. 'Potholes' and 'Alligator Crack')
+  /// will NEVER suppress each other, allowing co-located multi-hazard detections.
   List<DetectionBox> _applyNms(List<DetectionBox> boxes, double iouThresh) {
     final List<DetectionBox> selected = [];
 
     for (final box in boxes) {
       bool keep = true;
       for (final chosen in selected) {
-        if (_computeIoU(box.rect, chosen.rect) > iouThresh) {
-          keep = false;
-          break;
+        // Only suppress if candidates belong to the EXACT SAME class!
+        if (box.label == chosen.label) {
+          if (_computeIoU(box.rect, chosen.rect) > iouThresh) {
+            keep = false;
+            break;
+          }
         }
       }
       if (keep) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 /// Centralized theme configuration for the Smart Road System app.
 /// Soft Claymorphism & Frosted Jelly 3D design inspired by VisionOS and tactile Apple Clay UI.
@@ -56,6 +57,14 @@ class AppTheme {
   static const Color chipBackground = Color(0xFFF0F2F6);
   static const Color chipBorder = Color(0xFFE5E7EB);
   static const Color lilacPill = Color(0xFFEAE6FE);
+
+  // Extended theme aliases
+  static const Color primary = jellyPurpleColor;
+  static const Color cardBackground = surfaceLight;
+  static const Color danger = jellyPinkColor;
+  static const Color accentCyan = jellyBlueColor;
+  static const Color electricViolet = jellyPurpleColor;
+  static const Color accentIndigo = Color(0xFF6366F1);
 
   // Backward-compatibility aliases for existing widgets
   static const Color primaryDark = background;
@@ -202,6 +211,15 @@ class AppTheme {
   // Fallback to lightTheme for full-switch
   static ThemeData get darkTheme => lightTheme;
 
+  /// Dynamic typography theme switching between Inter (English) and Tiro Bangla (Bangla)
+  static ThemeData getTheme({bool isBangla = false}) {
+    final base = lightTheme;
+    final textTheme = isBangla
+        ? GoogleFonts.tiroBanglaTextTheme(base.textTheme)
+        : GoogleFonts.interTextTheme(base.textTheme);
+    return base.copyWith(textTheme: textTheme);
+  }
+
   // Severity helpers
   static Color getSeverityColor(String severity) {
     switch (severity.toLowerCase()) {
@@ -250,6 +268,8 @@ class AppTheme {
         return textMuted;
     }
   }
+
+  static Color getDamageColor(String type) => getDamageTypeColor(type);
 
   static IconData getDamageTypeIcon(String type) {
     switch (type.toLowerCase()) {

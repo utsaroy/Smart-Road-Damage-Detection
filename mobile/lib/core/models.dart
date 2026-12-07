@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 class DetectedHazard {
   final Rect rect; // Normalized coordinates 0.0 .. 1.0 (left, top, width, height)
   final double confidence; // Confidence score 0.0 .. 1.0
-  final String label; // Detected class name ('Pothole', 'Longitudinal Crack', etc.)
+  final String label; // Detected class name ('Potholes', 'Longitudinal Crack', etc.)
+  final double? depthCm; // Estimated depth in cm from Depth Anything V2 monocular model
 
   const DetectedHazard({
     required this.rect,
     required this.confidence,
-    this.label = 'Pothole',
+    this.label = 'Potholes',
+    this.depthCm,
   });
 
   double get areaFraction => rect.width * rect.height;
@@ -22,6 +24,7 @@ class DetectedHazard {
         'height': rect.height,
         'confidence': confidence,
         'label': label,
+        if (depthCm != null) 'depthCm': depthCm,
       };
 
   factory DetectedHazard.fromMap(Map<String, dynamic> map) => DetectedHazard(
@@ -32,7 +35,21 @@ class DetectedHazard {
           (map['height'] as num).toDouble(),
         ),
         confidence: (map['confidence'] as num).toDouble(),
-        label: map['label'] as String? ?? 'Pothole',
+        label: map['label'] as String? ?? 'Potholes',
+        depthCm: (map['depthCm'] as num?)?.toDouble(),
+      );
+
+  DetectedHazard copyWith({
+    Rect? rect,
+    double? confidence,
+    String? label,
+    double? depthCm,
+  }) =>
+      DetectedHazard(
+        rect: rect ?? this.rect,
+        confidence: confidence ?? this.confidence,
+        label: label ?? this.label,
+        depthCm: depthCm ?? this.depthCm,
       );
 
   @override
@@ -42,6 +59,7 @@ class DetectedHazard {
 
 /// Data models for the Smart Road System app.
 class DamageReport {
+  final String? userId;
   final String id;
   final String damageType;
   final String severity; // 'Critical', 'High', 'Medium', 'Low'
@@ -57,13 +75,34 @@ class DamageReport {
   final String? imagePath; // Local file path from camera/gallery
   final double? crackWidthMm;
   final double? estimatedDepthCm;
+  final String? depthMapPath;
+  final double? relativeDropPercent;
+  final double? roadRimLevel;
+  final double? cavityFloorLevel;
+  final String? depthRecommendedAction;
   final List<DetectedHazard> detections;
   final Rect? _legacyBoundingBox;
   final int? imageWidth;
   final int? imageHeight;
+  final int verificationCount;
+  final List<String> upvotedUserIds;
+  final int resolveVotesCount;
+  final List<String> resolveVotedUserIds;
+  final DateTime? lastVerifiedAt;
+  final String? parentReportId;
+  final String? division;
+  final String? district;
+  final String? upazilla;
+  final String? roadName;
+  final double priorityScore;
+  final bool isFalseDetection;
+  final String? engineerNotes;
+  final String? visualHash; // 16-hex 64-bit dHash of primary defect crop
+  final List<String> galleryPhotos; // Historical verification photos of this defect
 
   const DamageReport({
     required this.id,
+    this.userId,
     required this.damageType,
     required this.severity,
     required this.latitude,
@@ -78,10 +117,30 @@ class DamageReport {
     this.imagePath,
     this.crackWidthMm,
     this.estimatedDepthCm,
+    this.depthMapPath,
+    this.relativeDropPercent,
+    this.roadRimLevel,
+    this.cavityFloorLevel,
+    this.depthRecommendedAction,
     this.detections = const [],
     Rect? boundingBox,
     this.imageWidth,
     this.imageHeight,
+    this.verificationCount = 1,
+    this.upvotedUserIds = const [],
+    this.resolveVotesCount = 0,
+    this.resolveVotedUserIds = const [],
+    this.lastVerifiedAt,
+    this.parentReportId,
+    this.division,
+    this.district,
+    this.upazilla,
+    this.roadName,
+    this.priorityScore = 0.0,
+    this.isFalseDetection = false,
+    this.engineerNotes,
+    this.visualHash,
+    this.galleryPhotos = const [],
   }) : _legacyBoundingBox = boundingBox;
 
   /// Primary bounding box for backward compatibility with single-box views
@@ -92,9 +151,23 @@ class DamageReport {
   bool get hasMultipleDefects => detections.length > 1;
   double get totalDamageAreaFraction =>
       detections.fold(0.0, (sum, d) => sum + d.areaFraction);
+  bool get hasDepthAnalysis =>
+      (estimatedDepthCm != null && estimatedDepthCm! > 0) ||
+      (depthMapPath != null && depthMapPath!.isNotEmpty);
+
+  /// Returns all historical photos: primary photo followed by verification gallery captures
+  List<String> get allPhotos {
+    final list = <String>[];
+    if (imagePath != null && imagePath!.isNotEmpty) list.add(imagePath!);
+    for (final p in galleryPhotos) {
+      if (!list.contains(p) && p.isNotEmpty) list.add(p);
+    }
+    return list;
+  }
 
   DamageReport copyWith({
     String? id,
+    String? userId,
     String? damageType,
     String? severity,
     double? latitude,
@@ -109,13 +182,34 @@ class DamageReport {
     String? imagePath,
     double? crackWidthMm,
     double? estimatedDepthCm,
+    String? depthMapPath,
+    double? relativeDropPercent,
+    double? roadRimLevel,
+    double? cavityFloorLevel,
+    String? depthRecommendedAction,
     List<DetectedHazard>? detections,
     Rect? boundingBox,
     int? imageWidth,
     int? imageHeight,
+    int? verificationCount,
+    List<String>? upvotedUserIds,
+    int? resolveVotesCount,
+    List<String>? resolveVotedUserIds,
+    DateTime? lastVerifiedAt,
+    String? parentReportId,
+    String? division,
+    String? district,
+    String? upazilla,
+    String? roadName,
+    double? priorityScore,
+    bool? isFalseDetection,
+    String? engineerNotes,
+    String? visualHash,
+    List<String>? galleryPhotos,
   }) {
     return DamageReport(
       id: id ?? this.id,
+      userId: userId ?? this.userId,
       damageType: damageType ?? this.damageType,
       severity: severity ?? this.severity,
       latitude: latitude ?? this.latitude,
@@ -130,16 +224,39 @@ class DamageReport {
       imagePath: imagePath ?? this.imagePath,
       crackWidthMm: crackWidthMm ?? this.crackWidthMm,
       estimatedDepthCm: estimatedDepthCm ?? this.estimatedDepthCm,
+      depthMapPath: depthMapPath ?? this.depthMapPath,
+      relativeDropPercent: relativeDropPercent ?? this.relativeDropPercent,
+      roadRimLevel: roadRimLevel ?? this.roadRimLevel,
+      cavityFloorLevel: cavityFloorLevel ?? this.cavityFloorLevel,
+      depthRecommendedAction:
+          depthRecommendedAction ?? this.depthRecommendedAction,
       detections: detections ?? this.detections,
       boundingBox: boundingBox ?? _legacyBoundingBox,
       imageWidth: imageWidth ?? this.imageWidth,
       imageHeight: imageHeight ?? this.imageHeight,
+      verificationCount: verificationCount ?? this.verificationCount,
+      upvotedUserIds: upvotedUserIds ?? this.upvotedUserIds,
+      resolveVotesCount: resolveVotesCount ?? this.resolveVotesCount,
+      resolveVotedUserIds: resolveVotedUserIds ?? this.resolveVotedUserIds,
+      lastVerifiedAt: lastVerifiedAt ?? this.lastVerifiedAt,
+      parentReportId: parentReportId ?? this.parentReportId,
+      division: division ?? this.division,
+      district: district ?? this.district,
+      upazilla: upazilla ?? this.upazilla,
+      roadName: roadName ?? this.roadName,
+      priorityScore: priorityScore ?? this.priorityScore,
+      isFalseDetection: isFalseDetection ?? this.isFalseDetection,
+      engineerNotes: engineerNotes ?? this.engineerNotes,
+      visualHash: visualHash ?? this.visualHash,
+      galleryPhotos: galleryPhotos ?? this.galleryPhotos,
     );
   }
 
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'userId': userId,
+      'user_id': userId,
       'damageType': damageType,
       'severity': severity,
       'latitude': latitude,
@@ -154,6 +271,11 @@ class DamageReport {
       'imagePath': imagePath,
       'crackWidthMm': crackWidthMm,
       'estimatedDepthCm': estimatedDepthCm,
+      'depthMapPath': depthMapPath,
+      'relativeDropPercent': relativeDropPercent,
+      'roadRimLevel': roadRimLevel,
+      'cavityFloorLevel': cavityFloorLevel,
+      'depthRecommendedAction': depthRecommendedAction,
       'detections': detections.map((d) => d.toMap()).toList(),
       'bbox_left': boundingBox?.left,
       'bbox_top': boundingBox?.top,
@@ -161,12 +283,56 @@ class DamageReport {
       'bbox_bottom': boundingBox?.bottom,
       'imageWidth': imageWidth,
       'imageHeight': imageHeight,
+      'verificationCount': verificationCount,
+      'verification_count': verificationCount,
+      'upvotedUserIds': upvotedUserIds,
+      'upvoted_user_ids': upvotedUserIds,
+      'resolveVotesCount': resolveVotesCount,
+      'resolve_votes_count': resolveVotesCount,
+      'resolveVotedUserIds': resolveVotedUserIds,
+      'resolve_voted_user_ids': resolveVotedUserIds,
+      'lastVerifiedAt': (lastVerifiedAt ?? timestamp).toIso8601String(),
+      'last_verified_at': (lastVerifiedAt ?? timestamp).toIso8601String(),
+      'parentReportId': parentReportId,
+      'parent_report_id': parentReportId,
+      'division': division,
+      'district': district,
+      'upazilla': upazilla,
+      'roadName': roadName,
+      'road_name': roadName,
+      'priorityScore': priorityScore,
+      'priority_score': priorityScore,
+      'isFalseDetection': isFalseDetection ? 1 : 0,
+      'is_false_detection': isFalseDetection,
+      'engineerNotes': engineerNotes,
+      'engineer_notes': engineerNotes,
+      'visualHash': visualHash,
+      'visual_hash': visualHash,
+      'galleryPhotos': galleryPhotos,
+      'gallery_photos': galleryPhotos,
     };
   }
 
   Map<String, dynamic> toDatabaseMap() {
     final map = toMap();
     map['detections'] = jsonEncode(detections.map((d) => d.toMap()).toList());
+    map['upvotedUserIds'] = jsonEncode(upvotedUserIds);
+    map['resolveVotedUserIds'] = jsonEncode(resolveVotedUserIds);
+    map['galleryPhotos'] = jsonEncode(galleryPhotos);
+    map['isFalseDetection'] = isFalseDetection ? 1 : 0;
+    map.remove('verification_count');
+    map.remove('upvoted_user_ids');
+    map.remove('resolve_votes_count');
+    map.remove('resolve_voted_user_ids');
+    map.remove('last_verified_at');
+    map.remove('parent_report_id');
+    map.remove('user_id');
+    map.remove('is_false_detection');
+    map.remove('priority_score');
+    map.remove('road_name');
+    map.remove('engineer_notes');
+    map.remove('visual_hash');
+    map.remove('gallery_photos');
     return map;
   }
 
@@ -211,56 +377,201 @@ class DamageReport {
       ];
     }
 
+    List<String> upvotedList = [];
+    final rawUpvoted = map['upvotedUserIds'] ?? map['upvoted_user_ids'];
+    if (rawUpvoted is String && rawUpvoted.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawUpvoted);
+        if (decoded is List) upvotedList = decoded.map((e) => e.toString()).toList();
+      } catch (_) {}
+    } else if (rawUpvoted is List) {
+      upvotedList = rawUpvoted.map((e) => e.toString()).toList();
+    }
+
+    List<String> resolveVotedList = [];
+    final rawResolveVoted = map['resolveVotedUserIds'] ?? map['resolve_voted_user_ids'];
+    if (rawResolveVoted is String && rawResolveVoted.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawResolveVoted);
+        if (decoded is List) resolveVotedList = decoded.map((e) => e.toString()).toList();
+      } catch (_) {}
+    } else if (rawResolveVoted is List) {
+      resolveVotedList = rawResolveVoted.map((e) => e.toString()).toList();
+    }
+
+    List<String> galleryList = [];
+    final rawGallery = map['galleryPhotos'] ?? map['gallery_photos'];
+    if (rawGallery is List) {
+      galleryList = rawGallery.map((e) => e.toString()).toList();
+    } else if (rawGallery is String && rawGallery.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawGallery);
+        if (decoded is List) {
+          galleryList = decoded.map((e) => e.toString()).toList();
+        }
+      } catch (_) {}
+    }
+
     return DamageReport(
-      id: map['id'] as String,
-      damageType: map['damageType'] as String,
-      severity: map['severity'] as String,
+      id: map['id']?.toString() ?? '',
+      userId: map['userId'] as String? ?? map['user_id'] as String?,
+      damageType:
+          (map['damageType'] ?? map['damage_type'])?.toString() ?? 'Pothole',
+      severity: map['severity']?.toString() ?? 'Medium',
       latitude: (map['latitude'] as num).toDouble(),
       longitude: (map['longitude'] as num).toDouble(),
       address: map['address'] as String? ?? 'Unknown Location',
-      timestamp:
-          DateTime.tryParse(map['timestamp'] as String? ?? '') ??
-          DateTime.now(),
+      timestamp: (DateTime.tryParse(map['timestamp'] as String? ??
+                  map['created_at'] as String? ??
+                  '') ??
+              DateTime.now())
+          .toLocal(),
       status: map['status'] as String? ?? 'detected',
-      confidenceScore: (map['confidenceScore'] as num?)?.toDouble() ?? 0.0,
-      reportedBy: map['reportedBy'] as String? ?? 'You',
-      damageAreaSqM: (map['damageAreaSqM'] as num?)?.toDouble(),
+      confidenceScore:
+          ((map['confidenceScore'] ?? map['confidence_score']) as num?)
+                  ?.toDouble() ??
+              0.0,
+      reportedBy: map['reportedBy'] as String? ??
+          map['reported_by'] as String? ??
+          'Community',
+      damageAreaSqM:
+          ((map['damageAreaSqM'] ?? map['damage_area_sq_m']) as num?)
+              ?.toDouble(),
       notes: map['notes'] as String?,
-      imagePath: map['imagePath'] as String?,
-      crackWidthMm: (map['crackWidthMm'] as num?)?.toDouble(),
-      estimatedDepthCm: (map['estimatedDepthCm'] as num?)?.toDouble(),
+      imagePath: (map['imagePath'] ?? map['image_url']) as String?,
+      crackWidthMm:
+          ((map['crackWidthMm'] ?? map['crack_width_mm']) as num?)?.toDouble(),
+      estimatedDepthCm:
+          ((map['estimatedDepthCm'] ?? map['estimated_depth_cm']) as num?)
+              ?.toDouble(),
+      depthMapPath: (map['depthMapPath'] ?? map['depth_map_url']) as String?,
+      relativeDropPercent:
+          ((map['relativeDropPercent'] ?? map['relative_drop_percent']) as num?)
+              ?.toDouble(),
+      roadRimLevel:
+          ((map['roadRimLevel'] ?? map['road_rim_level']) as num?)?.toDouble(),
+      cavityFloorLevel:
+          ((map['cavityFloorLevel'] ?? map['cavity_floor_level']) as num?)
+              ?.toDouble(),
+      depthRecommendedAction: (map['depthRecommendedAction'] ??
+          map['depth_recommended_action']) as String?,
       detections: detectionsList,
       boundingBox: box,
       imageWidth: map['imageWidth'] as int?,
       imageHeight: map['imageHeight'] as int?,
+      verificationCount:
+          (map['verificationCount'] ?? map['verification_count'] as num?)
+                  ?.toInt() ??
+              1,
+      upvotedUserIds: upvotedList,
+      resolveVotesCount:
+          (map['resolveVotesCount'] ?? map['resolve_votes_count'] as num?)
+                  ?.toInt() ??
+              0,
+      resolveVotedUserIds: resolveVotedList,
+      lastVerifiedAt: (DateTime.tryParse(map['lastVerifiedAt'] as String? ??
+                  map['last_verified_at'] as String? ??
+                  '') ??
+              DateTime.tryParse(map['timestamp'] as String? ??
+                  map['created_at'] as String? ??
+                  ''))
+          ?.toLocal(),
+      parentReportId:
+          (map['parentReportId'] ?? map['parent_report_id']) as String?,
+      division: map['division'] as String?,
+      district: map['district'] as String?,
+      upazilla: map['upazilla'] as String?,
+      roadName: (map['roadName'] ?? map['road_name']) as String?,
+      priorityScore:
+          ((map['priorityScore'] ?? map['priority_score']) as num?)
+                  ?.toDouble() ??
+              0.0,
+      isFalseDetection: map['isFalseDetection'] == 1 ||
+          map['is_false_detection'] == true,
+      engineerNotes:
+          (map['engineerNotes'] ?? map['engineer_notes']) as String?,
+      visualHash:
+          (map['visualHash'] ?? map['visual_hash']) as String?,
+      galleryPhotos: galleryList,
     );
   }
 
+  static bool isResolvedStatus(String status) {
+    final s = status.trim().toLowerCase();
+    return s == 'resolved' || s == 'verified_repaired';
+  }
+
+  static bool isRejectedStatus(String status) {
+    final s = status.trim().toLowerCase();
+    return s == 'rejected';
+  }
+
+  static bool isClosedStatus(String status) =>
+      isResolvedStatus(status) || isRejectedStatus(status);
+
+  static bool isPendingResolutionStatus(String status) {
+    final s = status.trim().toLowerCase();
+    return s == 'pending_resolution' || s == 'repair_submitted';
+  }
+
+  bool get isResolved => isResolvedStatus(status);
+  bool get isRejected => isRejectedStatus(status);
+  bool get isClosed => isClosedStatus(status) || isFalseDetection;
+
+  bool get isPendingResolution =>
+      !isClosed && (resolveVotesCount > 0 || isPendingResolutionStatus(status));
+
   IconData get statusIcon {
-    switch (status.toLowerCase()) {
+    if (isPendingResolution) return Icons.build_circle_outlined;
+    switch (status.trim().toLowerCase()) {
       case 'pending':
         return Icons.hourglass_empty;
       case 'processing':
         return Icons.sync;
       case 'detected':
         return Icons.check_circle_outline;
+      case 'assigned':
+        return Icons.assignment_ind_outlined;
+      case 'under_repair':
+        return Icons.engineering_rounded;
+      case 'repair_submitted':
+      case 'pending_resolution':
+        return Icons.build_circle_outlined;
+      case 'rework_required':
+        return Icons.replay_circle_filled_outlined;
       case 'resolved':
-        return Icons.task_alt;
+      case 'verified_repaired':
+        return Icons.verified_rounded;
+      case 'rejected':
+        return Icons.block_outlined;
       default:
         return Icons.help_outline;
     }
   }
 
   Color get statusColor {
-    switch (status.toLowerCase()) {
+    if (isPendingResolution) return Colors.amber;
+    switch (status.trim().toLowerCase()) {
       case 'pending':
-        return Colors.grey;
+        return Colors.deepOrange;
       case 'processing':
         return Colors.blue;
       case 'detected':
         return Colors.orange;
+      case 'assigned':
+        return Colors.indigo;
+      case 'under_repair':
+        return Colors.deepPurple;
+      case 'repair_submitted':
+      case 'pending_resolution':
+        return Colors.amber;
+      case 'rework_required':
+        return Colors.redAccent;
       case 'resolved':
+      case 'verified_repaired':
         return Colors.green;
+      case 'rejected':
+        return Colors.grey;
       default:
         return Colors.grey;
     }
@@ -402,6 +713,11 @@ class MapHazardItem {
   final bool isUserCapture;
   final DamageReport? sourceReport;
   final double distanceMeters;
+  final int verificationCount;
+  final int resolveVotesCount;
+  final String? parentReportId;
+  final String? visualHash;
+  final List<String> galleryPhotos;
 
   const MapHazardItem({
     required this.id,
@@ -417,7 +733,30 @@ class MapHazardItem {
     this.isUserCapture = false,
     this.sourceReport,
     this.distanceMeters = 0.0,
+    this.verificationCount = 1,
+    this.resolveVotesCount = 0,
+    this.parentReportId,
+    this.visualHash,
+    this.galleryPhotos = const [],
   });
+
+  bool get isResolved =>
+      sourceReport != null && DamageReport.isResolvedStatus(sourceReport!.status);
+
+  bool get isPendingResolution =>
+      !isResolved &&
+      (resolveVotesCount > 0 ||
+          (sourceReport != null &&
+              DamageReport.isPendingResolutionStatus(sourceReport!.status)));
+
+  List<String> get allPhotos {
+    final list = <String>[];
+    if (imagePath != null && imagePath!.isNotEmpty) list.add(imagePath!);
+    for (final p in galleryPhotos) {
+      if (!list.contains(p) && p.isNotEmpty) list.add(p);
+    }
+    return list;
+  }
 
   MapHazardItem copyWithDistance(double dist) {
     return MapHazardItem(
@@ -434,8 +773,21 @@ class MapHazardItem {
       isUserCapture: isUserCapture,
       sourceReport: sourceReport,
       distanceMeters: dist,
+      verificationCount: verificationCount,
+      resolveVotesCount: resolveVotesCount,
+      parentReportId: parentReportId,
+      visualHash: visualHash,
+      galleryPhotos: galleryPhotos,
     );
   }
+}
+
+/// Outcome of post-detection handling on CameraCaptureScreen.
+enum DetectionSaveOutcome {
+  savedNew,
+  verifiedExisting,
+  votedResolve,
+  noDamage,
 }
 
 /// Result returned from Camera capture / simulated AI detection
@@ -444,11 +796,128 @@ class DetectionResult {
   final double confidence;
   final bool isRealLocation;
   final String? imageSource;
+  final DetectionSaveOutcome saveOutcome;
 
   DetectionResult({
     required this.report,
     double? confidence,
     this.isRealLocation = true,
     this.imageSource,
+    this.saveOutcome = DetectionSaveOutcome.savedNew,
   }) : confidence = confidence ?? report.confidenceScore;
+}
+
+/// Official municipal crew repair proof + engineer verification linked to a hazard.
+class RepairProofRecord {
+  final String id;
+  final String reportId;
+  final String beforeImageUrl;
+  final String afterImageUrl;
+  final List<String> materialsUsed;
+  final double repairCostBdt;
+  final String? crewNotes;
+  final DateTime submittedAt;
+  final String? engineerDecision;
+  final String? engineerRemarks;
+  final DateTime? verifiedAt;
+
+  const RepairProofRecord({
+    required this.id,
+    required this.reportId,
+    required this.beforeImageUrl,
+    required this.afterImageUrl,
+    this.materialsUsed = const [],
+    this.repairCostBdt = 0.0,
+    this.crewNotes,
+    required this.submittedAt,
+    this.engineerDecision,
+    this.engineerRemarks,
+    this.verifiedAt,
+  });
+
+  factory RepairProofRecord.fromMaps({
+    required Map<String, dynamic> proofMap,
+    Map<String, dynamic>? verificationMap,
+  }) {
+    final rawMaterials = proofMap['materials_used'];
+    List<String> mats = [];
+    if (rawMaterials is List) {
+      mats = rawMaterials.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+    } else if (rawMaterials is String && rawMaterials.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawMaterials);
+        if (decoded is List) {
+          mats = decoded.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+        }
+      } catch (_) {
+        mats = [rawMaterials];
+      }
+    }
+
+    return RepairProofRecord(
+      id: proofMap['id']?.toString() ?? '',
+      reportId: proofMap['report_id']?.toString() ?? '',
+      beforeImageUrl: proofMap['before_image_url']?.toString() ?? '',
+      afterImageUrl: proofMap['after_image_url']?.toString() ?? '',
+      materialsUsed: mats,
+      repairCostBdt: (proofMap['repair_cost_bdt'] as num?)?.toDouble() ?? 0.0,
+      crewNotes: proofMap['crew_notes']?.toString(),
+      submittedAt: (DateTime.tryParse(proofMap['submitted_at']?.toString() ?? '') ??
+              DateTime.now())
+          .toLocal(),
+      engineerDecision: verificationMap?['status']?.toString(),
+      engineerRemarks: verificationMap?['engineer_remarks']?.toString(),
+      verifiedAt: DateTime.tryParse(verificationMap?['verified_at']?.toString() ?? '')
+          ?.toLocal(),
+    );
+  }
+}
+
+/// Aggregated Upazilla road health metrics from Supabase `view_upazilla_hazard_density`.
+class UpazillaDensityStats {
+  final String divisionEn;
+  final String divisionBn;
+  final String districtEn;
+  final String districtBn;
+  final String upazillaEn;
+  final String upazillaBn;
+  final double roadNetworkKm;
+  final int totalHazards;
+  final int criticalHazards;
+  final int pendingRepairs;
+  final int resolvedHazards;
+  final double hazardDensityPerKm;
+
+  const UpazillaDensityStats({
+    required this.divisionEn,
+    required this.divisionBn,
+    required this.districtEn,
+    required this.districtBn,
+    required this.upazillaEn,
+    required this.upazillaBn,
+    required this.roadNetworkKm,
+    required this.totalHazards,
+    required this.criticalHazards,
+    required this.pendingRepairs,
+    required this.resolvedHazards,
+    required this.hazardDensityPerKm,
+  });
+
+  factory UpazillaDensityStats.fromMap(Map<String, dynamic> map) {
+    return UpazillaDensityStats(
+      divisionEn: map['division_en']?.toString() ?? '',
+      divisionBn: map['division_bn']?.toString() ?? '',
+      districtEn: map['district_en']?.toString() ?? '',
+      districtBn: map['district_bn']?.toString() ?? '',
+      upazillaEn: map['upazilla_en']?.toString() ?? '',
+      upazillaBn: map['upazilla_bn']?.toString() ?? '',
+      roadNetworkKm: (map['road_network_km'] as num?)?.toDouble() ?? 100.0,
+      totalHazards: (map['total_hazards'] as num?)?.toInt() ?? 0,
+      criticalHazards: (map['critical_hazards'] as num?)?.toInt() ?? 0,
+      pendingRepairs: (map['pending_repairs'] as num?)?.toInt() ?? 0,
+      resolvedHazards: (map['resolved_hazards'] as num?)?.toInt() ?? 0,
+      hazardDensityPerKm:
+          (map['hazard_density_per_km'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
 }

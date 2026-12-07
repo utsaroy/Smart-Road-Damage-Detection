@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 
 import '../core/theme.dart';
@@ -14,8 +15,13 @@ import '../core/report_repository.dart';
 import '../core/location_service.dart';
 import '../core/compass_service.dart';
 import '../core/alert_service.dart';
+import '../core/sync_service.dart';
+import '../core/locale_service.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/heading_cone_painter.dart';
+import '../widgets/report_image.dart';
+// Migrated to HazardDetailScreen
+import 'hazard_detail_screen.dart';
 import 'full_screen_map.dart';
 import 'profile_screen.dart';
 
@@ -39,9 +45,9 @@ class _HomeScreenState extends State<HomeScreen>
   double _currentCompassHeading = CompassService.instance.currentHeading;
   String? _lastAlertedHazardId;
   DateTime? _lastAlertTime;
+  String? _dismissedBannerHazardId;
 
   String _selectedCategory = 'All';
-  bool _radarActive = true;
   final String _searchQuery = '';
 
   @override
@@ -59,6 +65,16 @@ class _HomeScreenState extends State<HomeScreen>
 
     _initCompass();
     _initUserLocation();
+    SyncService.instance.startAutoSync();
+  }
+
+  Future<void> _checkNotificationPermission() async {
+    if (ReportRepository.instance.pushNotificationsEnabled) {
+      final granted = await AlertService.isNotificationPermissionGranted();
+      if (!granted) {
+        await AlertService.requestNotificationPermission();
+      }
+    }
   }
 
   void _initCompass() {
@@ -75,12 +91,24 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final loc = await LocationService.instance.getCurrentLocation();
       if (mounted) {
+        final dist = LocationService.instance.distanceBetween(
+          _userLocation.latitude,
+          _userLocation.longitude,
+          loc.latitude,
+          loc.longitude,
+        );
         setState(() {
           _userLocation = loc;
         });
-        try {
-          _mapController.move(loc, 15.0);
-        } catch (_) {}
+        if (dist > 15.0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            try {
+              _mapController.move(loc, 15.5);
+            } catch (_) {}
+          });
+        }
+        _checkProximityHazards(loc, ReportRepository.instance);
+        SyncService.instance.syncNow(userLocation: loc);
       }
 
       // Subscribe to real-time device movement
@@ -89,35 +117,58 @@ class _HomeScreenState extends State<HomeScreen>
       ) {
         if (mounted) {
           final newLoc = LatLng(pos.latitude, pos.longitude);
+          final movedMeters = LocationService.instance.distanceBetween(
+            _userLocation.latitude,
+            _userLocation.longitude,
+            newLoc.latitude,
+            newLoc.longitude,
+          );
+          ReportRepository.instance.recordDistanceTraveled(movedMeters);
           setState(() {
             _userLocation = newLoc;
           });
           CompassService.instance.updateFromGpsCourse(pos.heading, pos.speed);
           _checkProximityHazards(newLoc, ReportRepository.instance);
+          SyncService.instance.onLocationChanged(newLoc);
         }
       });
     } catch (e) {
       debugPrint('HomeScreen: Error fetching GPS location: $e');
+    } finally {
+      // Safely schedule notification permission prompt AFTER location permission dialog has completely finished
+      if (mounted) {
+        Future.delayed(const Duration(milliseconds: 1200), () {
+          if (mounted) {
+            _checkNotificationPermission().then((_) {
+              if (mounted) {
+                _checkProximityHazards(
+                  _userLocation,
+                  ReportRepository.instance,
+                );
+              }
+            });
+          }
+        });
+      }
     }
   }
 
-  void _checkProximityHazards(LatLng userLoc, ReportRepository repo) {
-    if (!_radarActive) return;
+  Future<void> _checkProximityHazards(
+    LatLng userLoc,
+    ReportRepository repo,
+  ) async {
+    if (!repo.radarActive) return;
 
-    final alerts = repo.alertsInRadius;
+    final hasCompass = CompassService.instance.hasCompassSensor;
+    final alerts = repo.getAlertsNearLocation(
+      userLoc,
+      headingDegrees: hasCompass ? _currentCompassHeading : null,
+      forwardOnly: hasCompass,
+    );
     if (alerts.isEmpty) return;
 
-    final activeHazards = alerts.where((a) => a.isActive).toList();
-    if (activeHazards.isEmpty) return;
-
-    activeHazards.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
-    final closest = activeHazards.first;
-
-    if (repo.criticalOnlyAlerts &&
-        closest.severity != 'Critical' &&
-        closest.severity != 'High') {
-      return;
-    }
+    final closest = alerts.first;
+    if (ReportRepository.isNoDamageType(closest.damageType)) return;
 
     final now = DateTime.now();
     if (_lastAlertedHazardId != closest.id ||
@@ -126,12 +177,35 @@ class _HomeScreenState extends State<HomeScreen>
       _lastAlertedHazardId = closest.id;
       _lastAlertTime = now;
 
-      AlertService.triggerAlert(
+      // Verify permission before attempting alert
+      if (repo.pushNotificationsEnabled) {
+        final hasPerm = await AlertService.isNotificationPermissionGranted();
+        if (!hasPerm) {
+          final granted = await AlertService.requestNotificationPermission();
+          if (!granted) {
+            // Still play sound & vibration even if user denied push notifications
+            await AlertService.triggerAlert(
+              sound: repo.soundAlertsEnabled,
+              vibrate: repo.vibrationEnabled,
+              notification: false,
+              hazardId: closest.id,
+              title: '${closest.severity} ${closest.damageType} Alert',
+              message:
+                  '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} ahead',
+            );
+            return;
+          }
+        }
+      }
+
+      await AlertService.triggerAlert(
         sound: repo.soundAlertsEnabled,
         vibrate: repo.vibrationEnabled,
         notification: repo.pushNotificationsEnabled,
+        hazardId: closest.id,
         title: '${closest.severity} ${closest.damageType} Alert',
-        message: '${closest.distanceMeters.toInt()}m away',
+        message:
+            '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} ahead',
       );
     }
   }
@@ -174,12 +248,12 @@ class _HomeScreenState extends State<HomeScreen>
     final repo = ReportRepository.instance;
 
     return ListenableBuilder(
-      listenable: repo,
+      listenable: Listenable.merge([repo, LocaleService.instance]),
       builder: (context, _) {
         final effectiveLocation = _userLocation;
         final nearbyHazards = repo.getNearbyHazards(effectiveLocation);
         final mapHazards = repo.getMapHazardItems(effectiveLocation);
-        final userCaptureCount = repo.userCaptures.length;
+        final userCaptureCount = repo.savedCaptures.length;
 
         final displayedHazards = nearbyHazards.where((h) {
           if (_searchQuery.isNotEmpty) {
@@ -205,207 +279,286 @@ class _HomeScreenState extends State<HomeScreen>
 
         return Scaffold(
           backgroundColor: AppTheme.background,
-          body: CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-              // Top Header with Date, Title, Search and Profile
-              SliverToBoxAdapter(
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 14, 22, 6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(height: 3),
-                            Text(
-                              'Smart Road',
-                              style: TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.textPrimary,
-                                letterSpacing: -0.8,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            // Circular Search Button
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                setState(() {});
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white,
-                                  border: Border.all(
-                                    color: AppTheme.borderLight,
-                                    width: 1.2,
-                                  ),
-                                  boxShadow: AppTheme.cardShadow,
-                                ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.refresh_rounded,
-                                    size: 20,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            // Circular Profile Button
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => const ProfileScreen(),
-                                  ),
-                                );
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white,
-                                  border: Border.all(
-                                    color: AppTheme.borderLight,
-                                    width: 1.2,
-                                  ),
-                                  boxShadow: AppTheme.cardShadow,
-                                ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.person_outline_rounded,
-                                    size: 21,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+          body: RefreshIndicator(
+            color: AppTheme.accentCyan,
+            backgroundColor: Colors.white,
+            onRefresh: () async {
+              HapticFeedback.lightImpact();
+              await SyncService.instance.syncNow(userLocation: _userLocation);
+            },
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
               ),
-
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 6),
-
-                      // Live Map Preview Card
-                      _buildMapPreviewCard(repo, mapHazards, userCaptureCount),
-                      const SizedBox(height: 14),
-
-                      // Radar radius control
-                      _buildRadiusControl(repo),
-                      const SizedBox(height: 22),
-
-                      // "Nearby Hazards" Section Header
-                      Row(
+              slivers: [
+                // Top Header with Date, Title, Search and Profile
+                SliverToBoxAdapter(
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 14, 22, 6),
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: 3),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    LocaleService.instance.appName,
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.textPrimary,
+                                      letterSpacing: -0.8,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
                           Row(
                             children: [
-                              const Text(
-                                'Nearby Hazards',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppTheme.textPrimary,
-                                  letterSpacing: -0.4,
+                              // Language Toggle Button (Switches between English and বাংলা)
+                              GestureDetector(
+                                onTap: () async {
+                                  HapticFeedback.selectionClick();
+                                  await LocaleService.instance.toggleLanguage();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          LocaleService.instance.isBangla
+                                              ? 'ভাষা পরিবর্তন করা হয়েছে: বাংলা'
+                                              : 'Language switched to English',
+                                          style: LocaleService.instance.isBangla
+                                              ? GoogleFonts.tiroBangla(
+                                                  color: Colors.white,
+                                                )
+                                              : null,
+                                        ),
+                                        duration: const Duration(
+                                          milliseconds: 1400,
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                },
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Colors.white,
+                                    border: Border.all(
+                                      color: AppTheme.borderLight,
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: AppTheme.cardShadow,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      LocaleService.instance.isBangla
+                                          ? 'EN'
+                                          : 'বাং',
+                                      style: GoogleFonts.tiroBangla(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.textPrimary,
+                                        letterSpacing: -0.2,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.obsidianBlack.withValues(
-                                    alpha: 0.08,
+                              const SizedBox(width: 10),
+                              // Circular Profile Button
+                              GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const ProfileScreen(),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Colors.white,
+                                    border: Border.all(
+                                      color: AppTheme.borderLight,
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: AppTheme.cardShadow,
                                   ),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${displayedHazards.length}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppTheme.obsidianBlack,
+                                  child: const Center(
+                                    child: Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 21,
+                                      color: AppTheme.textPrimary,
+                                    ),
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                          GestureDetector(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              _openFullScreenMap();
-                            },
-                            child: const Text(
-                              'View on map',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-
-                      // Quick Category / Filter Pill Chips
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          children: [
-                            _buildPillChip('All', 'All Hazards'),
-                            _buildPillChip('Potholes', 'Potholes'),
-                            _buildPillChip('Cracks', 'Cracks'),
-                            _buildPillChip('Critical', 'High Risk'),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Nearby Hazards list
-                      if (displayedHazards.isEmpty)
-                        _buildEmptyHazardsState(repo)
-                      else
-                        ...displayedHazards.map(
-                          (hazard) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _buildHazardCard(hazard),
-                          ),
-                        ),
-
-                      const SizedBox(height: 110),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 6),
+
+                        // Live Approaching Hazard HUD Banner (when active alerts in forward cone/radius)
+                        ...() {
+                          final hasCompass = CompassService.instance.hasCompassSensor;
+                          final activeAlerts = repo.getAlertsNearLocation(
+                            effectiveLocation,
+                            headingDegrees: hasCompass ? _currentCompassHeading : null,
+                            forwardOnly: hasCompass,
+                          );
+                          if (activeAlerts.isEmpty) return <Widget>[];
+                          final headAlert = activeAlerts.first;
+                          if (_dismissedBannerHazardId == headAlert.id) {
+                            return <Widget>[];
+                          }
+                          return [
+                            _buildApproachingHazardBanner(headAlert),
+                            const SizedBox(height: 12),
+                          ];
+                        }(),
+
+                        // Live Map Preview Card
+                        _buildMapPreviewCard(
+                          repo,
+                          mapHazards,
+                          userCaptureCount,
+                        ),
+                        const SizedBox(height: 20),
+
+                        // "Nearby Hazards" Section Header
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  LocaleService.instance.t('nearby_hazards'),
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.textPrimary,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.obsidianBlack.withValues(
+                                      alpha: 0.08,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    LocaleService.instance.toBengaliDigits(
+                                      displayedHazards.length,
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.obsidianBlack,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                _openFullScreenMap();
+                              },
+                              child: Text(
+                                LocaleService.instance.isBangla
+                                    ? 'মানচিত্রে দেখুন'
+                                    : 'View on map',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Quick Category / Filter Pill Chips
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          child: Row(
+                            children: [
+                              _buildPillChip(
+                                'All',
+                                LocaleService.instance.t('filter_all'),
+                              ),
+                              _buildPillChip(
+                                'Potholes',
+                                LocaleService.instance.t('filter_pothole'),
+                              ),
+                              _buildPillChip(
+                                'Cracks',
+                                LocaleService.instance.t('filter_crack'),
+                              ),
+                              _buildPillChip(
+                                'Critical',
+                                LocaleService.instance.t('filter_critical'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Nearby Hazards list
+                        if (displayedHazards.isEmpty)
+                          _buildEmptyHazardsState(repo)
+                        else
+                          ...displayedHazards.map(
+                            (hazard) => Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _buildHazardCard(hazard),
+                            ),
+                          ),
+
+                        const SizedBox(height: 110),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -442,6 +595,84 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Widget _buildApproachingHazardBanner(MapHazardItem hazard) {
+    final loc = LocaleService.instance;
+    final severityColor = AppTheme.getSeverityColor(hazard.severity);
+    final distText = hazard.distanceMeters < 1000
+        ? (loc.isBangla
+            ? '${loc.toBengaliDigits(hazard.distanceMeters.round())} মিটার সামনে'
+            : '${hazard.distanceMeters.round()}m ahead')
+        : (loc.isBangla
+            ? '${loc.toBengaliDigits((hazard.distanceMeters / 1000).toStringAsFixed(1))} কিমি সামনে'
+            : '${(hazard.distanceMeters / 1000).toStringAsFixed(1)}km ahead');
+
+    return GestureDetector(
+      onTap: () => _showHazardDetailDialog(hazard),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: severityColor.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: severityColor.withValues(alpha: 0.55),
+            width: 1.4,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: severityColor.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.warning_amber_rounded,
+                size: 19,
+                color: severityColor,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    loc.isBangla
+                        ? 'সতর্কতা: ${loc.translateDamageType(hazard.damageType)}'
+                        : 'Hazard Ahead: ${loc.translateDamageType(hazard.damageType)}',
+                    style: TextStyle(
+                      color: severityColor,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    '$distText • ${loc.translateSeverity(hazard.severity)}',
+                    style: const TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close_rounded, size: 17, color: AppTheme.textMuted),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              onPressed: () => setState(() => _dismissedBannerHazardId = hazard.id),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Clickable live map preview card embedding FlutterMap with Dark Matrix tiles
   Widget _buildMapPreviewCard(
     ReportRepository repo,
@@ -449,6 +680,16 @@ class _HomeScreenState extends State<HomeScreen>
     int userCaptureCount,
   ) {
     final displayCenter = _userLocation;
+    final hasCompass = CompassService.instance.hasCompassSensor;
+    final inRadiusHazards = repo.getAlertsNearLocation(
+      displayCenter,
+      headingDegrees: hasCompass ? _currentCompassHeading : null,
+      forwardOnly: hasCompass,
+    );
+    final hasHazardInRadius = inRadiusHazards.isNotEmpty;
+    final alertColor = hasHazardInRadius
+        ? AppTheme.getSeverityColor(inRadiusHazards.first.severity)
+        : AppTheme.jellyPurpleColor;
 
     return GestureDetector(
       onTap: () => _openFullScreenMap(focusLocation: displayCenter),
@@ -475,10 +716,11 @@ class _HomeScreenState extends State<HomeScreen>
                   mapController: _mapController,
                   options: MapOptions(
                     initialCenter: displayCenter,
-                    initialZoom: 15.0,
+                    initialZoom: 15.5,
+                    backgroundColor: const Color(0xFF0F172A),
                     onMapReady: () {
                       try {
-                        _mapController.move(displayCenter, 15.0);
+                        _mapController.move(displayCenter, 15.5);
                       } catch (_) {}
                     },
                     interactionOptions: const InteractionOptions(
@@ -489,7 +731,7 @@ class _HomeScreenState extends State<HomeScreen>
                     TileLayer(
                       urlTemplate:
                           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.example.amar_path',
+                      userAgentPackageName: 'amar_path_road_hazard_detection',
                       maxZoom: 19,
                       tileBuilder: (context, tileWidget, tile) {
                         return ColorFiltered(
@@ -519,18 +761,28 @@ class _HomeScreenState extends State<HomeScreen>
                         );
                       },
                     ),
-                    if (_radarActive)
+                    if (repo.radarActive)
                       CircleLayer(
                         circles: [
+                          // Outer glowing radar pulse boundary
+                          CircleMarker(
+                            point: displayCenter,
+                            radius: repo.alertRadius * 1.02,
+                            useRadiusInMeter: true,
+                            color: Colors.transparent,
+                            borderColor: alertColor.withValues(alpha: 0.35),
+                            borderStrokeWidth: 1.2,
+                          ),
+                          // Primary radar radius boundary
                           CircleMarker(
                             point: displayCenter,
                             radius: repo.alertRadius,
                             useRadiusInMeter: true,
-                            color: AppTheme.accentAmber.withValues(alpha: 0.08),
-                            borderColor: AppTheme.accentAmber.withValues(
-                              alpha: 0.65,
+                            color: alertColor.withValues(
+                              alpha: hasHazardInRadius ? 0.20 : 0.14,
                             ),
-                            borderStrokeWidth: 1.5,
+                            borderColor: alertColor.withValues(alpha: 0.90),
+                            borderStrokeWidth: hasHazardInRadius ? 3.0 : 2.4,
                           ),
                         ],
                       ),
@@ -613,9 +865,9 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                         // Real Hazard & Detection Pins (Perpendicular pin with ground disc)
                         ...mapHazards.map((hazard) {
-                          final severityColor = AppTheme.getSeverityColor(
-                            hazard.severity,
-                          );
+                          final severityColor = hazard.isResolved
+                              ? AppTheme.severityLow
+                              : AppTheme.getSeverityColor(hazard.severity);
                           return Marker(
                             point: LatLng(hazard.latitude, hazard.longitude),
                             width: 36,
@@ -715,18 +967,30 @@ class _HomeScreenState extends State<HomeScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.track_changes,
                             size: 12,
-                            color: AppTheme.aiLavender,
+                            color: repo.radarActive
+                                ? (hasHazardInRadius
+                                      ? alertColor
+                                      : AppTheme.jellyPurpleColor)
+                                : AppTheme.textMuted,
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            'Radar: ${repo.alertRadius.toInt()}m',
-                            style: const TextStyle(
-                              color: AppTheme.textPrimary,
+                            repo.radarActive
+                                ? (hasHazardInRadius
+                                      ? '${inRadiusHazards.length} in ${repo.alertRadius.toInt()}m'
+                                      : 'Radar: ${repo.alertRadius.toInt()}m')
+                                : 'Radar: OFF',
+                            style: TextStyle(
+                              color: repo.radarActive
+                                  ? (hasHazardInRadius
+                                        ? alertColor
+                                        : AppTheme.textPrimary)
+                                  : AppTheme.textMuted,
                               fontSize: 10,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
@@ -810,143 +1074,14 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildRadiusControl(ReportRepository repo) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppTheme.cardLight,
-        borderRadius: BorderRadius.circular(25),
-        border: Border.all(color: AppTheme.borderMedium, width: 1.2),
-        boxShadow: AppTheme.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Hazard Alert Radius',
-                  style: TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  setState(() => _radarActive = !_radarActive);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _radarActive
-                        ? AppTheme.lilacPill
-                        : AppTheme.chipBackground,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _radarActive
-                            ? Icons.sensors_rounded
-                            : Icons.sensors_off_rounded,
-                        size: 13,
-                        color: _radarActive
-                            ? AppTheme.jellyPurpleColor
-                            : AppTheme.textMuted,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        _radarActive ? 'ON' : 'OFF',
-                        style: TextStyle(
-                          color: _radarActive
-                              ? AppTheme.jellyPurpleColor
-                              : AppTheme.textMuted,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.aiLavender.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  '${repo.alertRadius.toInt()}m',
-                  style: const TextStyle(
-                    color: AppTheme.aiLavender,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderThemeData(
-              activeTrackColor: AppTheme.obsidianBlack,
-              inactiveTrackColor: AppTheme.borderMedium,
-              thumbColor: AppTheme.obsidianBlack,
-              overlayColor: AppTheme.obsidianBlack.withValues(alpha: 0.1),
-              trackHeight: 4,
-            ),
-            child: Slider(
-              value: repo.alertRadius.clamp(10.0, 500.0),
-              min: 10,
-              max: 500,
-              divisions: 49,
-              onChanged: (value) {
-                repo.setAlertRadius(value);
-              },
-            ),
-          ),
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  '10m (Near)',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 10),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Flexible(
-                child: Text(
-                  '500m (Far)',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 10),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildHazardCard(MapHazardItem hazard) {
     final severityColor = AppTheme.getSeverityColor(hazard.severity);
     final hasImage =
-        hazard.imagePath != null && File(hazard.imagePath!).existsSync();
+        hazard.imagePath != null &&
+        hazard.imagePath!.isNotEmpty &&
+        (hazard.imagePath!.startsWith('http') ||
+            File(hazard.imagePath!).existsSync());
     final timeStr = _formatTimeAgo(hazard.timestamp);
-    final distStr = hazard.distanceMeters < 1000
-        ? '${hazard.distanceMeters.toInt()}m'
-        : '${(hazard.distanceMeters / 1000).toStringAsFixed(1)}km';
 
     return GestureDetector(
       onTap: () => _showHazardDetailDialog(hazard),
@@ -972,17 +1107,10 @@ class _HomeScreenState extends State<HomeScreen>
                 borderRadius: BorderRadius.circular(16),
                 child: Stack(
                   children: [
-                    Image.file(
-                      File(hazard.imagePath!),
+                    ReportImage(
+                      imagePath: hazard.imagePath,
                       width: 48,
                       height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          JellyBadge.fromDamageType(
-                            hazard.damageType,
-                            size: 48,
-                            iconSize: 22,
-                          ),
                     ),
                     Positioned(
                       bottom: 0,
@@ -1024,8 +1152,12 @@ class _HomeScreenState extends State<HomeScreen>
                       Expanded(
                         child: Text(
                           hazard.title.isNotEmpty
-                              ? hazard.title
-                              : hazard.damageType,
+                              ? LocaleService.instance.translateDamageType(
+                                  hazard.title,
+                                )
+                              : LocaleService.instance.translateDamageType(
+                                  hazard.damageType,
+                                ),
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 14.5,
@@ -1059,7 +1191,9 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        hazard.severity,
+                        LocaleService.instance.translateSeverity(
+                          hazard.severity,
+                        ),
                         style: TextStyle(
                           color: severityColor,
                           fontSize: 11,
@@ -1077,7 +1211,9 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        '$distStr away',
+                        LocaleService.instance.formatDistance(
+                          hazard.distanceMeters,
+                        ),
                         style: const TextStyle(
                           color: AppTheme.textMuted,
                           fontSize: 11,
@@ -1103,8 +1239,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildEmptyHazardsState(ReportRepository repo) {
+    final isBn = LocaleService.instance.isBangla;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 20, vertical: isBn ? 26 : 22),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
@@ -1115,44 +1253,71 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           Icon(
             Icons.check_circle_outline_rounded,
-            size: 38,
+            size: isBn ? 42 : 38,
             color: AppTheme.severityLow.withValues(alpha: 0.85),
           ),
-          const SizedBox(height: 10),
-          const Text(
-            'Road Clear in Radius',
-            style: TextStyle(
-              color: AppTheme.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 12),
           Text(
-            'No active hazards within ${repo.alertRadius.toInt()}m. Expand radius or take a camera capture to scan the road.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
-              fontSize: 12,
-              height: 1.35,
+            isBn ? 'রাস্তা সম্পূর্ণ ঝুঁকিমুক্ত' : 'Road Clear in Radius',
+            style: isBn
+                ? GoogleFonts.tiroBangla(
+                    color: AppTheme.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  )
+                : const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              isBn
+                  ? '${LocaleService.instance.toBengaliDigits(repo.alertRadius.toInt())} মিটারের মধ্যে কোনো সক্রিয় ঝুঁকি নেই। স্ক্যান করতে রেডিয়াস বাড়ান অথবা ক্যামেরা ব্যবহার করুন।'
+                  : 'No active hazards within ${repo.alertRadius.toInt()}m. Expand radius or take a camera capture to scan the road.',
+              textAlign: TextAlign.center,
+              style: isBn
+                  ? GoogleFonts.tiroBangla(
+                      color: AppTheme.textSecondary,
+                      fontSize: 13.5,
+                      height: 1.5,
+                    )
+                  : const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Wrap(
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 10,
-            runSpacing: 8,
+            runSpacing: 10,
             children: [
               OutlinedButton.icon(
-                icon: const Icon(Icons.zoom_out_map_rounded, size: 14),
-                label: const Text('Expand to 500m'),
+                icon: const Icon(Icons.zoom_out_map_rounded, size: 15),
+                label: Text(
+                  isBn
+                      ? '${LocaleService.instance.toBengaliDigits(500)} মিটারে বাড়ান'
+                      : 'Expand to 500m',
+                  style: isBn
+                      ? GoogleFonts.tiroBangla(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : const TextStyle(fontSize: 12),
+                ),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppTheme.obsidianBlack,
                   side: const BorderSide(color: AppTheme.borderMedium),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
+                    horizontal: 16,
+                    vertical: 10,
                   ),
                   visualDensity: VisualDensity.compact,
                   shape: RoundedRectangleBorder(
@@ -1162,15 +1327,23 @@ class _HomeScreenState extends State<HomeScreen>
                 onPressed: () => repo.setAlertRadius(500),
               ),
               ElevatedButton.icon(
-                icon: const Icon(Icons.map_outlined, size: 14),
-                label: const Text('Open Map'),
+                icon: const Icon(Icons.map_outlined, size: 15),
+                label: Text(
+                  isBn ? 'মানচিত্রে দেখুন' : 'Open Map',
+                  style: isBn
+                      ? GoogleFonts.tiroBangla(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : const TextStyle(fontSize: 12),
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.obsidianBlack,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+                    horizontal: 18,
+                    vertical: 10,
                   ),
                   visualDensity: VisualDensity.compact,
                   shape: RoundedRectangleBorder(
@@ -1187,225 +1360,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _showHazardDetailDialog(MapHazardItem hazard) {
-    final severityColor = AppTheme.getSeverityColor(hazard.severity);
-    final hasImage =
-        hazard.imagePath != null && File(hazard.imagePath!).existsSync();
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppTheme.cardDark,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.textMuted,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Captured Photo if available
-              if (hasImage) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: Stack(
-                    children: [
-                      Image.file(
-                        File(hazard.imagePath!),
-                        width: double.infinity,
-                        height: 160,
-                        fit: BoxFit.cover,
-                      ),
-                      Positioned(
-                        top: 10,
-                        right: 10,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.75),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: AppTheme.accentOrange.withValues(
-                                alpha: 0.6,
-                              ),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.photo_camera,
-                                size: 11,
-                                color: AppTheme.accentAmber,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'Your Capture',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-              ],
-
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: severityColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      AppTheme.getSeverityIcon(hazard.severity),
-                      color: severityColor,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          hazard.title,
-                          style: const TextStyle(
-                            color: AppTheme.textPrimary,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          '${hazard.distanceMeters < 1000 ? '${hazard.distanceMeters.toInt()}m' : '${(hazard.distanceMeters / 1000).toStringAsFixed(1)}km'} away • ${hazard.severity} Severity',
-                          style: TextStyle(
-                            color: severityColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceDark,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.borderDark),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.place,
-                          size: 15,
-                          color: AppTheme.textMuted,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            hazard.address,
-                            style: const TextStyle(
-                              color: AppTheme.textSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.my_location,
-                          size: 13,
-                          color: AppTheme.textMuted,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'GPS: ${hazard.latitude.toStringAsFixed(5)}, ${hazard.longitude.toStringAsFixed(5)}',
-                          style: const TextStyle(
-                            color: AppTheme.textMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Driver Advisory: Slow down and maintain safe following distance. Watch for road surface irregularities.',
-                style: TextStyle(
-                  color: AppTheme.textMuted.withValues(alpha: 0.9),
-                  fontSize: 11,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.map_outlined, size: 15),
-                      label: const Text('View on Map'),
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _openFullScreenMap(
-                          focusLocation: LatLng(
-                            hazard.latitude,
-                            hazard.longitude,
-                          ),
-                          selectedItem: hazard,
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.obsidianBlack,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (ctx) =>
+            HazardDetailScreen(report: hazard.sourceReport, hazardItem: hazard),
       ),
     );
   }

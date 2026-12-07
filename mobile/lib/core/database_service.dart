@@ -24,8 +24,83 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 6,
       onCreate: _onCreate,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN userId TEXT');
+          } catch (_) {}
+        }
+        if (oldVersion < 3) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN verificationCount INTEGER NOT NULL DEFAULT 1');
+          } catch (_) {}
+          try {
+            await db.execute("ALTER TABLE damage_reports ADD COLUMN upvotedUserIds TEXT DEFAULT '[]'");
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN resolveVotesCount INTEGER NOT NULL DEFAULT 0');
+          } catch (_) {}
+          try {
+            await db.execute("ALTER TABLE damage_reports ADD COLUMN resolveVotedUserIds TEXT DEFAULT '[]'");
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN lastVerifiedAt TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN parentReportId TEXT');
+          } catch (_) {}
+        }
+        if (oldVersion < 4) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN depthMapPath TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN relativeDropPercent REAL');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN roadRimLevel REAL');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN cavityFloorLevel REAL');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN depthRecommendedAction TEXT');
+          } catch (_) {}
+        }
+        if (oldVersion < 5) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN division TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN district TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN upazilla TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN roadName TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN priorityScore REAL DEFAULT 0.0');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN isFalseDetection INTEGER DEFAULT 0');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN engineerNotes TEXT');
+          } catch (_) {}
+        }
+        if (oldVersion < 6) {
+          try {
+            await db.execute('ALTER TABLE damage_reports ADD COLUMN visualHash TEXT');
+          } catch (_) {}
+          try {
+            await db.execute("ALTER TABLE damage_reports ADD COLUMN galleryPhotos TEXT DEFAULT '[]'");
+          } catch (_) {}
+        }
+      },
     );
   }
 
@@ -34,6 +109,7 @@ class DatabaseService {
     await db.execute('''
       CREATE TABLE damage_reports (
         id TEXT PRIMARY KEY,
+        userId TEXT,
         damageType TEXT NOT NULL,
         severity TEXT NOT NULL,
         latitude REAL NOT NULL,
@@ -48,13 +124,33 @@ class DatabaseService {
         imagePath TEXT,
         crackWidthMm REAL,
         estimatedDepthCm REAL,
+        depthMapPath TEXT,
+        relativeDropPercent REAL,
+        roadRimLevel REAL,
+        cavityFloorLevel REAL,
+        depthRecommendedAction TEXT,
         detections TEXT,
         bbox_left REAL,
         bbox_top REAL,
         bbox_right REAL,
         bbox_bottom REAL,
         imageWidth INTEGER,
-        imageHeight INTEGER
+        imageHeight INTEGER,
+        verificationCount INTEGER NOT NULL DEFAULT 1,
+        upvotedUserIds TEXT DEFAULT '[]',
+        resolveVotesCount INTEGER NOT NULL DEFAULT 0,
+        resolveVotedUserIds TEXT DEFAULT '[]',
+        lastVerifiedAt TEXT,
+        parentReportId TEXT,
+        division TEXT,
+        district TEXT,
+        upazilla TEXT,
+        roadName TEXT,
+        priorityScore REAL DEFAULT 0.0,
+        isFalseDetection INTEGER DEFAULT 0,
+        engineerNotes TEXT,
+        visualHash TEXT,
+        galleryPhotos TEXT DEFAULT '[]'
       )
     ''');
 
@@ -102,6 +198,20 @@ class DatabaseService {
       );
     } catch (e) {
       debugPrint('[DatabaseService] Error inserting report: $e');
+    }
+  }
+
+  Future<void> updateReport(DamageReport report) async {
+    try {
+      final db = await database;
+      await db.update(
+        'damage_reports',
+        report.toDatabaseMap(),
+        where: 'id = ?',
+        whereArgs: [report.id],
+      );
+    } catch (e) {
+      debugPrint('[DatabaseService] Error updating report: $e');
     }
   }
 

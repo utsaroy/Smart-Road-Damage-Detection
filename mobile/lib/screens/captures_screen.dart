@@ -3,14 +3,16 @@ import 'dart:io';
 import 'package:amar_path/screens/profile_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:latlong2/latlong.dart';
 
 import '../core/theme.dart';
 import '../core/models.dart';
 import '../core/report_repository.dart';
-import '../widgets/crack_visual_widget.dart';
+import '../core/sync_service.dart';
+import '../core/locale_service.dart';
 import '../widgets/jelly_badge.dart';
-import 'full_screen_map.dart';
+import '../widgets/report_image.dart';
+// Migrated to HazardDetailScreen
+import 'hazard_detail_screen.dart';
 
 /// Captures screen — lists all damage capture history and detailed inspection views.
 class CapturesScreen extends StatefulWidget {
@@ -39,20 +41,48 @@ class _CapturesScreenState extends State<CapturesScreen> {
     super.dispose();
   }
 
+  String _filterLabel(String filter, LocaleService loc) {
+    if (!loc.isBangla) return filter;
+    switch (filter.toLowerCase()) {
+      case 'all':
+        return 'সকল';
+      case 'detected':
+        return 'সনাক্তকৃত';
+      case 'processing':
+        return 'প্রক্রিয়াধীন';
+      case 'pending':
+        return 'অপেক্ষমাণ';
+      case 'resolved':
+        return 'সমাধানকৃত';
+      default:
+        return filter;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = ReportRepository.instance;
+    final loc = LocaleService.instance;
 
     return ListenableBuilder(
-      listenable: repo,
+      listenable: Listenable.merge([repo, loc]),
       builder: (context, _) {
-        final reports = _getFilteredReports(repo.reports);
+        final reports = _getFilteredReports(repo.savedCaptures);
 
         return Scaffold(
           backgroundColor: AppTheme.background,
-          body: CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
+          body: RefreshIndicator(
+            color: AppTheme.accentCyan,
+            backgroundColor: Colors.white,
+            onRefresh: () async {
+              HapticFeedback.lightImpact();
+              await SyncService.instance.syncNow();
+            },
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: [
               // Clean Modern Header
               SliverToBoxAdapter(
                 child: SafeArea(
@@ -66,9 +96,9 @@ class _CapturesScreenState extends State<CapturesScreen> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Captures',
-                              style: TextStyle(
+                            Text(
+                              loc.t('captures_title'),
+                              style: const TextStyle(
                                 fontSize: 30,
                                 fontWeight: FontWeight.w900,
                                 color: AppTheme.textPrimary,
@@ -80,11 +110,21 @@ class _CapturesScreenState extends State<CapturesScreen> {
                         // Circular Refresh Button
                         Row(
                           children: [
-                            // Circular Search Button
                             GestureDetector(
-                              onTap: () {
+                              onTap: () async {
                                 HapticFeedback.lightImpact();
-                                setState(() {});
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      loc.isBangla
+                                          ? 'ক্লাউডের সাথে ক্যাপচার সিঙ্ক হচ্ছে...'
+                                          : 'Syncing captures with cloud...',
+                                    ),
+                                    duration: const Duration(milliseconds: 1200),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                                await SyncService.instance.syncNow();
                               },
                               child: Container(
                                 width: 44,
@@ -181,9 +221,11 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             ),
                             onChanged: (val) =>
                                 setState(() => _searchQuery = val),
-                            decoration: const InputDecoration(
-                              hintText: 'Search damage type...',
-                              hintStyle: TextStyle(
+                            decoration: InputDecoration(
+                              hintText: loc.isBangla
+                                  ? 'ক্ষতির ধরন অনুসন্ধান...'
+                                  : 'Search damage type...',
+                              hintStyle: const TextStyle(
                                 color: AppTheme.textMuted,
                                 fontSize: 12.5,
                               ),
@@ -245,7 +287,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                               ),
                             ),
                             child: Text(
-                              f,
+                              _filterLabel(f, loc),
                               style: TextStyle(
                                 color: isSelected
                                     ? Colors.white
@@ -272,24 +314,26 @@ class _CapturesScreenState extends State<CapturesScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        '${reports.length} ${reports.length == 1 ? "report" : "reports"} showing',
+                        loc.isBangla
+                            ? '${loc.toBengaliDigits(reports.length)}টি রিপোর্ট পাওয়া গেছে'
+                            : '${reports.length} ${reports.length == 1 ? "report" : "reports"} showing',
                         style: const TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const Row(
+                      Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.swap_vert_rounded,
                             size: 14,
                             color: AppTheme.textMuted,
                           ),
-                          SizedBox(width: 3),
+                          const SizedBox(width: 3),
                           Text(
-                            'Recent first',
-                            style: TextStyle(
+                            loc.isBangla ? 'সর্বশেষ প্রথম' : 'Recent first',
+                            style: const TextStyle(
                               color: AppTheme.textMuted,
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
@@ -326,19 +370,21 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          const Text(
-                            'No matching captures found',
-                            style: TextStyle(
+                          Text(
+                            loc.t('no_captures_found'),
+                            style: const TextStyle(
                               color: AppTheme.textPrimary,
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(height: 6),
-                          const Text(
-                            'Try adjusting your search or filters, or tap the center + button in the bottom dock to scan road damage.',
+                          Text(
+                            loc.isBangla
+                                ? 'অনুসন্ধান বা ফিল্টার পরিবর্তন করুন, অথবা ক্ষতি স্ক্যান করতে নিচের মাঝের + বাটনে চাপুন।'
+                                : 'Try adjusting your search or filters, or tap the center + button in the bottom dock to scan road damage.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               color: AppTheme.textMuted,
                               fontSize: 12,
                               height: 1.4,
@@ -363,16 +409,41 @@ class _CapturesScreenState extends State<CapturesScreen> {
                 ),
             ],
           ),
-        );
+        ),
+      );
       },
     );
   }
 
   List<DamageReport> _getFilteredReports(List<DamageReport> all) {
     return all.where((r) {
-      final matchesFilter =
-          _selectedFilter == 'All' ||
-          r.status.toLowerCase() == _selectedFilter.toLowerCase();
+      final s = r.status.trim().toLowerCase();
+      final bool matchesFilter;
+      switch (_selectedFilter.toLowerCase()) {
+        case 'all':
+          matchesFilter = true;
+          break;
+        case 'detected':
+          matchesFilter = s == 'detected' || s == 'pending';
+          break;
+        case 'processing':
+          matchesFilter = s == 'processing' ||
+              s == 'assigned' ||
+              s == 'under_repair' ||
+              s == 'rework_required';
+          break;
+        case 'pending':
+          matchesFilter = s == 'pending' ||
+              s == 'pending_resolution' ||
+              s == 'repair_submitted' ||
+              r.isPendingResolution;
+          break;
+        case 'resolved':
+          matchesFilter = r.isResolved;
+          break;
+        default:
+          matchesFilter = s == _selectedFilter.toLowerCase();
+      }
 
       final matchesQuery =
           _searchQuery.isEmpty ||
@@ -384,21 +455,35 @@ class _CapturesScreenState extends State<CapturesScreen> {
     }).toList();
   }
 
-  String _formatTimeAgo(DateTime dt) {
+  String _formatTimeAgo(DateTime dt, [LocaleService? loc]) {
+    final l = loc ?? LocaleService.instance;
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    if (diff.inDays == 1) return 'Yesterday';
-    return '${diff.inDays}d ago';
+    if (diff.inSeconds < 60) return l.isBangla ? 'এইমাত্র' : 'Just now';
+    if (diff.inMinutes < 60) {
+      return l.isBangla
+          ? '${l.toBengaliDigits(diff.inMinutes)} মি. আগে'
+          : '${diff.inMinutes}m ago';
+    }
+    if (diff.inHours < 24) {
+      return l.isBangla
+          ? '${l.toBengaliDigits(diff.inHours)} ঘ. আগে'
+          : '${diff.inHours}h ago';
+    }
+    if (diff.inDays == 1) return l.isBangla ? 'গতকাল' : 'Yesterday';
+    return l.isBangla
+        ? '${l.toBengaliDigits(diff.inDays)} দিন আগে'
+        : '${diff.inDays}d ago';
   }
 
   /// Card item in history list styled like the homepage bordered cards
   Widget _buildReportCard(DamageReport report) {
+    final loc = LocaleService.instance;
     final severityColor = AppTheme.getSeverityColor(report.severity);
-    final hasPhoto =
-        report.imagePath != null && File(report.imagePath!).existsSync();
-    final timeStr = _formatTimeAgo(report.timestamp);
+    final hasPhoto = report.imagePath != null &&
+        report.imagePath!.isNotEmpty &&
+        (report.imagePath!.startsWith('http') ||
+            File(report.imagePath!).existsSync());
+    final timeStr = _formatTimeAgo(report.timestamp, loc);
 
     final isGpsOrUnavailable =
         report.address.trim().startsWith('GPS') ||
@@ -429,17 +514,10 @@ class _CapturesScreenState extends State<CapturesScreen> {
                 borderRadius: BorderRadius.circular(16),
                 child: Stack(
                   children: [
-                    Image.file(
-                      File(report.imagePath!),
+                    ReportImage(
+                      imagePath: report.imagePath,
                       width: 48,
                       height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          JellyBadge.fromDamageType(
-                            report.damageType,
-                            size: 48,
-                            iconSize: 22,
-                          ),
                     ),
                     Positioned(
                       bottom: 0,
@@ -480,7 +558,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          report.damageType,
+                          loc.translateDamageType(report.damageType),
                           style: const TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 14.5,
@@ -490,12 +568,12 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (showStatusBadge)
+                      if (showStatusBadge) ...[
+                        const SizedBox(width: 6),
                         Container(
-                          margin: const EdgeInsets.only(left: 6),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2.5,
+                            horizontal: 6,
+                            vertical: 2,
                           ),
                           decoration: BoxDecoration(
                             color: report.statusColor.withValues(alpha: 0.12),
@@ -515,7 +593,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                               ),
                               const SizedBox(width: 3),
                               Text(
-                                report.status.toUpperCase(),
+                                loc.translateStatus(report.status).toUpperCase(),
                                 style: TextStyle(
                                   color: report.statusColor,
                                   fontSize: 8.5,
@@ -526,6 +604,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             ],
                           ),
                         ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 3),
@@ -539,7 +618,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Container(
                         width: 3,
                         height: 3,
@@ -548,55 +627,17 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           color: AppTheme.textMuted,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Text(
-                        report.severity,
+                        loc.translateSeverity(report.severity),
                         style: TextStyle(
                           color: severityColor,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (report.hasMultipleDefects) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 3,
-                          height: 3,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.accentOrange.withValues(
-                              alpha: 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: AppTheme.accentOrange.withValues(
-                                alpha: 0.3,
-                              ),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Text(
-                            '${report.defectCount} Hazards',
-                            style: const TextStyle(
-                              color: AppTheme.accentOrange,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
                       if (displayAddress != null) ...[
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Container(
                           width: 3,
                           height: 3,
@@ -605,7 +646,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             color: AppTheme.textMuted,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             displayAddress,
@@ -621,6 +662,62 @@ class _CapturesScreenState extends State<CapturesScreen> {
                       ],
                     ],
                   ),
+                  if (report.verificationCount > 1 || report.hasMultipleDefects) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (report.verificationCount > 1)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: AppTheme.obsidianBlack.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              loc.isBangla
+                                  ? '👍 ${loc.toBengaliDigits(report.verificationCount)} জন নিশ্চিত'
+                                  : '👍 ${report.verificationCount} verified',
+                              style: const TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        if (report.hasMultipleDefects)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.accentOrange.withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: AppTheme.accentOrange.withValues(
+                                  alpha: 0.3,
+                                ),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              loc.isBangla
+                                  ? '${loc.toBengaliDigits(report.defectCount)}টি ঝুঁকি'
+                                  : '${report.defectCount} Hazards',
+                              style: const TextStyle(
+                                color: AppTheme.accentOrange,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -638,585 +735,11 @@ class _CapturesScreenState extends State<CapturesScreen> {
     );
   }
 
-  /// Crack Detail View (BottomSheet Modal)
-  void _showReportDetailModal(
-    DamageReport report, {
-    bool isNewCapture = false,
-  }) {
-    final severityColor = AppTheme.getSeverityColor(report.severity);
-    final damageColor = AppTheme.getDamageTypeColor(report.damageType);
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) => DraggableScrollableSheet(
-        initialChildSize: 0.85,
-        minChildSize: 0.45,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (context, scrollController) {
-          return SafeArea(
-            child: SingleChildScrollView(
-              controller: scrollController,
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Sheet Handle
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppTheme.borderMedium,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Top Banner if newly captured
-                  if (isNewCapture)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.severityLow.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: AppTheme.severityLow.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(
-                            Icons.check_circle,
-                            color: AppTheme.severityLow,
-                            size: 16,
-                          ),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Damage recorded and saved with GPS tag!',
-                              style: TextStyle(
-                                color: AppTheme.severityLow,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                  // Header Info
-                  Row(
-                    children: [
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              report.damageType,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.textPrimary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              'Report ${report.id} • ${report.status.toUpperCase()}',
-                              style: const TextStyle(
-                                color: AppTheme.textMuted,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: severityColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: severityColor.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Text(
-                          report.severity.toUpperCase(),
-                          style: TextStyle(
-                            color: severityColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Captured Image with AI Bounding Box
-                  CrackVisualWidget(
-                    report: report,
-                    height: 240,
-                    showBoundingBox: true,
-                    initialFit: BoxFit.contain,
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // AI Detection Metrics
-                  const Text(
-                    'AI Detection Metrics',
-                    style: TextStyle(
-                      color: AppTheme.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildMetricTile(
-                          'Confidence',
-                          report.confidenceScore > 0
-                              ? '${(report.confidenceScore * 100).toStringAsFixed(1)}%'
-                              : 'Detected',
-                          Icons.verified_outlined,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _buildMetricTile(
-                          'Severity',
-                          report.severity,
-                          Icons.speed_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _buildMetricTile(
-                          report.hasMultipleDefects
-                              ? 'Total Defects'
-                              : 'Frame Coverage',
-                          report.hasMultipleDefects
-                              ? '${report.defectCount} detected'
-                              : (report.boundingBox != null
-                                    ? '${(report.boundingBox!.width * report.boundingBox!.height * 100).toStringAsFixed(1)}%'
-                                    : 'Detected'),
-                          report.hasMultipleDefects
-                              ? Icons.grid_view_rounded
-                              : Icons.aspect_ratio_rounded,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (report.hasMultipleDefects) ...[
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        const Text(
-                          'Detected Hazards Breakdown',
-                          style: TextStyle(
-                            color: AppTheme.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: severityColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '${report.defectCount} Items',
-                            style: TextStyle(
-                              color: severityColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.chipBackground,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppTheme.borderLight),
-                      ),
-                      child: Column(
-                        children: List.generate(report.detections.length, (
-                          idx,
-                        ) {
-                          final hazard = report.detections[idx];
-                          final isLast = idx == report.detections.length - 1;
-                          final hColor = AppTheme.getDamageTypeColor(
-                            hazard.label,
-                          );
-                          final areaPercent = (hazard.areaFraction * 100)
-                              .toStringAsFixed(1);
-
-                          return Column(
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    width: 24,
-                                    height: 24,
-                                    decoration: BoxDecoration(
-                                      color: hColor.withValues(alpha: 0.15),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      '${idx + 1}',
-                                      style: TextStyle(
-                                        color: hColor,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          hazard.label,
-                                          style: const TextStyle(
-                                            color: AppTheme.textPrimary,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        Text(
-                                          'Surface coverage: $areaPercent%',
-                                          style: const TextStyle(
-                                            color: AppTheme.textMuted,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: AppTheme.borderLight,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '${(hazard.confidence * 100).toInt()}% Conf.',
-                                      style: TextStyle(
-                                        color: severityColor,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (!isLast)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 8),
-                                  child: Divider(
-                                    height: 1,
-                                    color: AppTheme.borderLight,
-                                  ),
-                                ),
-                            ],
-                          );
-                        }),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-
-                  // Location Details
-                  const Text(
-                    'Location & GPS',
-                    style: TextStyle(
-                      color: AppTheme.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.chipBackground,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppTheme.borderLight),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.location_on,
-                              size: 15,
-                              color: AppTheme.accentOrange,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                report.address,
-                                style: const TextStyle(
-                                  color: AppTheme.textPrimary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Lat: ${report.latitude.toStringAsFixed(5)}, Lng: ${report.longitude.toStringAsFixed(5)}',
-                                style: const TextStyle(
-                                  color: AppTheme.textMuted,
-                                  fontSize: 11,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            GestureDetector(
-                              onTap: () {
-                                Clipboard.setData(
-                                  ClipboardData(
-                                    text:
-                                        '${report.latitude}, ${report.longitude}',
-                                  ),
-                                );
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Coordinates copied!'),
-                                    duration: Duration(seconds: 1),
-                                  ),
-                                );
-                              },
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.copy,
-                                    size: 12,
-                                    color: AppTheme.accentAmber,
-                                  ),
-                                  SizedBox(width: 3),
-                                  Text(
-                                    'Copy',
-                                    style: TextStyle(
-                                      color: AppTheme.accentAmber,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // AI Inspection Notes
-                  if (report.notes != null) ...[
-                    const Text(
-                      'Model Notes',
-                      style: TextStyle(
-                        color: AppTheme.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.chipBackground,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppTheme.borderLight),
-                      ),
-                      child: Text(
-                        report.notes!,
-                        style: const TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 12,
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                  ],
-
-                  // Action Buttons: Reopen/Resolve & Show on Map
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          icon: Icon(
-                            report.status == 'resolved'
-                                ? Icons.replay
-                                : Icons.check_circle_outline,
-                            size: 15,
-                          ),
-                          label: Text(
-                            report.status == 'resolved' ? 'Reopen' : 'Resolve',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: report.status == 'resolved'
-                                ? AppTheme.textPrimary
-                                : AppTheme.severityLow,
-                            side: BorderSide(
-                              color: report.status == 'resolved'
-                                  ? AppTheme.borderMedium
-                                  : AppTheme.severityLow,
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          onPressed: () {
-                            ReportRepository.instance.toggleResolve(report.id);
-                            Navigator.pop(context);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  report.status == 'resolved'
-                                      ? 'Report reopened'
-                                      : 'Marked as resolved!',
-                                ),
-                                duration: const Duration(seconds: 1),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          icon: const Icon(Icons.map_outlined, size: 16),
-                          label: const Text(
-                            'Show on Map',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.obsidianBlack,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          onPressed: () {
-                            Navigator.pop(context);
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (context) => FullScreenMapScreen(
-                                  initialFocusLocation: LatLng(
-                                    report.latitude,
-                                    report.longitude,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildMetricTile(String label, String value, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-      decoration: BoxDecoration(
-        color: AppTheme.chipBackground,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderLight),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: AppTheme.accentAmber),
-          const SizedBox(height: 5),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: TextStyle(
-                color: value == 'N/A'
-                    ? AppTheme.textMuted
-                    : AppTheme.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              style: const TextStyle(color: AppTheme.textMuted, fontSize: 9.5),
-            ),
-          ),
-        ],
+  // Note: Detail sheet is provided by showReportDetailSheet in hazard_detail_sheet.dart
+  void _showReportDetailModal(DamageReport report) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (ctx) => HazardDetailScreen(report: report),
       ),
     );
   }

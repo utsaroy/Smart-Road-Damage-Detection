@@ -1,19 +1,49 @@
 import 'dart:async';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'database_service.dart';
 
 /// Service managing device GPS location and coordinate distance calculations.
 class LocationService {
   static final LocationService instance = LocationService._internal();
   LocationService._internal();
 
-  /// Default focal coordinate (Dhaka Center, aligned with sample data)
+  /// Default focal coordinate (Fallback only if no GPS fix and no cached location exist)
   static const LatLng defaultLocation = LatLng(23.8103, 90.4125);
 
   LatLng _lastKnownLocation = defaultLocation;
   LatLng get lastKnownLocation => _lastKnownLocation;
   bool _hasRealGpsFix = false;
   bool get hasRealGpsFix => _hasRealGpsFix;
+
+  /// Restores last persisted GPS coordinates from SQLite and checks device OS cached position.
+  /// Eliminates the default Dhaka jump on app launch.
+  Future<void> init() async {
+    try {
+      final settings = await DatabaseService.instance.getAllSettings();
+      if (settings.containsKey('last_latitude') && settings.containsKey('last_longitude')) {
+        final lat = double.tryParse(settings['last_latitude']!);
+        final lng = double.tryParse(settings['last_longitude']!);
+        if (lat != null && lng != null) {
+          _lastKnownLocation = LatLng(lat, lng);
+          _hasRealGpsFix = true;
+        }
+      }
+
+      // Check OS native cached position immediately without waiting for GPS lock
+      final osPos = await Geolocator.getLastKnownPosition();
+      if (osPos != null) {
+        _lastKnownLocation = LatLng(osPos.latitude, osPos.longitude);
+        _hasRealGpsFix = true;
+        _persistLocation(_lastKnownLocation);
+      }
+    } catch (_) {}
+  }
+
+  void _persistLocation(LatLng loc) {
+    DatabaseService.instance.saveSetting('last_latitude', loc.latitude.toString());
+    DatabaseService.instance.saveSetting('last_longitude', loc.longitude.toString());
+  }
 
   /// Fetch current GPS position with permission negotiation and fast fallback
   Future<LatLng> getCurrentLocation() async {
@@ -40,6 +70,7 @@ class LocationService {
       if (lastPos != null) {
         _lastKnownLocation = LatLng(lastPos.latitude, lastPos.longitude);
         _hasRealGpsFix = true;
+        _persistLocation(_lastKnownLocation);
       }
 
       // Try high-accuracy GPS fix first
@@ -52,6 +83,7 @@ class LocationService {
         );
         _lastKnownLocation = LatLng(position.latitude, position.longitude);
         _hasRealGpsFix = true;
+        _persistLocation(_lastKnownLocation);
         return _lastKnownLocation;
       } catch (_) {
         // High accuracy timed out (common indoors or emulator); fallback to medium/balanced
@@ -64,6 +96,7 @@ class LocationService {
           );
           _lastKnownLocation = LatLng(position.latitude, position.longitude);
           _hasRealGpsFix = true;
+          _persistLocation(_lastKnownLocation);
           return _lastKnownLocation;
         } catch (_) {
           return _lastKnownLocation;
@@ -75,6 +108,7 @@ class LocationService {
         if (lastPos != null) {
           _lastKnownLocation = LatLng(lastPos.latitude, lastPos.longitude);
           _hasRealGpsFix = true;
+          _persistLocation(_lastKnownLocation);
         }
       } catch (_) {}
       return _lastKnownLocation;
