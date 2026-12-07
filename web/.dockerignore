@@ -1,0 +1,5 @@
+.git
+*.apk
+*.sqlite-journal
+scratch/
+README.md

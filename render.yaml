@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: sorok-surokkha-web
+    runtime: docker
+    branch: Damage-Analytics
+    rootDir: web
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /login.php
