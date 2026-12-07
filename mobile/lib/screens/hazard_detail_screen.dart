@@ -11,7 +11,7 @@ import '../core/locale_service.dart';
 import '../core/auth_service.dart';
 import '../core/sync_service.dart';
 import '../widgets/crack_visual_widget.dart';
-import '../widgets/midas_depth_analysis_view.dart';
+import '../widgets/depth_analysis_view.dart';
 import '../widgets/report_image.dart';
 import 'full_screen_map.dart';
 
@@ -173,7 +173,7 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
                 _buildMeasurementsCard(report, loc, severityColor),
                 if (report.hasDepthAnalysis) ...[
                   const SizedBox(height: 14),
-                  _buildMidasDepthCard(report, loc),
+                  _buildDepthAnalysisCard(report, loc),
                 ],
                 if (report.engineerNotes != null &&
                     report.engineerNotes!.trim().isNotEmpty) ...[
@@ -979,7 +979,7 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
     );
   }
 
-  Widget _buildMidasDepthCard(DamageReport report, LocaleService loc) {
+  Widget _buildDepthAnalysisCard(DamageReport report, LocaleService loc) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -1009,7 +1009,7 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          MidasDepthAnalysisView(report: report, isCompact: false),
+          DepthAnalysisView(report: report, isCompact: false),
         ],
       ),
     );

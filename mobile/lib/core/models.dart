@@ -6,7 +6,7 @@ class DetectedHazard {
   final Rect rect; // Normalized coordinates 0.0 .. 1.0 (left, top, width, height)
   final double confidence; // Confidence score 0.0 .. 1.0
   final String label; // Detected class name ('Potholes', 'Longitudinal Crack', etc.)
-  final double? depthCm; // Estimated depth in cm from MiDaS monocular depth model
+  final double? depthCm; // Estimated depth in cm from Depth Anything V2 monocular model
 
   const DetectedHazard({
     required this.rect,

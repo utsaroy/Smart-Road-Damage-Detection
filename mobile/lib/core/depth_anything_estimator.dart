@@ -74,9 +74,6 @@ class DepthEstimationResult {
       analyses.isNotEmpty ? analyses.first : null;
 }
 
-// Backward-compatibility alias
-typedef MidasEstimationResult = DepthEstimationResult;
-
 /// Monocular depth estimation service powered by Depth Anything V2 (518x518).
 /// Runs on-demand when potholes are detected to estimate relative cavity depth
 /// and generate a 2D colorized disparity relief map.
@@ -435,9 +432,6 @@ class DepthAnythingEstimator {
     _isInitialized = false;
   }
 }
-
-// Global backward-compatibility singleton reference
-typedef MidasDepthEstimator = DepthAnythingEstimator;
 
 class _DepthPreprocessParams {
   final String imagePath;

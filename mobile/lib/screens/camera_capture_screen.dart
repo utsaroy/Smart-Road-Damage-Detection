@@ -14,7 +14,7 @@ import '../core/sync_service.dart';
 import '../core/locale_service.dart';
 import '../core/hazard_matcher.dart';
 import '../widgets/report_image.dart';
-import '../widgets/midas_depth_analysis_view.dart';
+import '../widgets/depth_analysis_view.dart';
 
 /// Full-screen in-app camera capture and AI scanner HUD.
 class CameraCaptureScreen extends StatefulWidget {
