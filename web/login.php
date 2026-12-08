@@ -112,8 +112,8 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
 
                 <form id="form-signup" onsubmit="handleSignUp(event)" class="space-y-5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
 
-                    <!-- 3-Step Progress Indicator -->
-                    <div class="grid grid-cols-3 gap-2.5 pb-2.5 border-b border-slate-100">
+                    <!-- 4-Step Progress Indicator -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pb-2.5 border-b border-slate-100">
                         <div id="step-ind-1" class="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold">
                             <span class="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs shrink-0">1</span>
                             <span class="truncate" id="lbl-step-1">Role</span>
@@ -125,6 +125,10 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                         <div id="step-ind-3" class="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-sm font-semibold">
                             <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs shrink-0">3</span>
                             <span class="truncate" id="lbl-step-3">Security</span>
+                        </div>
+                        <div id="step-ind-4" class="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 text-sm font-semibold">
+                            <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs shrink-0">4</span>
+                            <span class="truncate" id="lbl-step-4">License</span>
                         </div>
                     </div>
 
@@ -268,16 +272,62 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                             </div>
                         </div>
 
-                        <div class="flex items-center gap-2.5">
+                        <div class="grid grid-cols-2 gap-3">
                             <button type="button" onclick="goToSignUpStep(2)"
-                                    class="px-4 py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer text-sm border border-slate-200 shrink-0">
+                                    class="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer text-sm border border-slate-200">
                                 <i data-lucide="arrow-left" class="w-4 h-4"></i>
                                 <span id="txt-back-step-3">Back</span>
+                            </button>
+                            <button type="button" onclick="goToSignUpStep(4)"
+                                    class="py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-1.5 transition cursor-pointer text-sm">
+                                <span id="txt-next-step-3">Next Step</span>
+                                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- STEP 4: Verification Credentials (AMIEB Number + Licence PDF) -->
+                    <div id="signup-step-4" class="hidden space-y-4">
+                        <div class="p-3.5 rounded-xl bg-sky-50/60 border border-sky-200/80 space-y-3">
+                            <div class="text-xs font-bold text-sky-900 flex items-center gap-1.5" id="lbl-step4-heading">
+                                <i data-lucide="file-badge" class="w-4 h-4 text-sky-600"></i>
+                                <span>Professional Verification &amp; Licence</span>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-amieb">AMIEB Number (Format: A/12345)</label>
+                                <input type="text" id="signup-amieb" name="new_amieb_num" required placeholder="A/12345" maxlength="7"
+                                       oninput="this.value = this.value.toUpperCase()"
+                                       autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"
+                                       class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-500 transition">
+                                <p class="text-[11px] text-slate-500 mt-1" id="hint-reg-amieb">Enter one letter, a slash, and 5 digits (e.g. A/12345)</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold uppercase text-slate-600 mb-1" id="lbl-reg-license">Licence PDF (Valid .pdf file)</label>
+                                <label for="signup-license-pdf" class="flex items-center justify-between gap-3 w-full bg-white border border-dashed border-slate-300 hover:border-emerald-500 rounded-xl px-3.5 py-2.5 cursor-pointer transition">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-200">
+                                            <i data-lucide="file-text" class="w-4 h-4"></i>
+                                        </div>
+                                        <span id="signup-license-filename" class="text-xs sm:text-sm text-slate-500 truncate">Choose a valid PDF file (max 10MB)...</span>
+                                    </div>
+                                    <span id="btn-choose-pdf-txt" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold shrink-0">Browse</span>
+                                </label>
+                                <input type="file" id="signup-license-pdf" name="license_pdf" accept=".pdf,application/pdf" class="hidden" onchange="onLicensePdfSelected(this)">
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2.5">
+                            <button type="button" onclick="goToSignUpStep(3)"
+                                    class="px-4 py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer text-sm border border-slate-200 shrink-0">
+                                <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                                <span id="txt-back-step-4">Back</span>
                             </button>
                             <button type="submit" id="btn-submit-signup"
                                     class="flex-1 py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer text-sm sm:text-base">
                                 <i data-lucide="user-check" class="w-4 h-4"></i>
-                                <span id="txt-submit-signup">Register Account & Proceed to Sign In</span>
+                                <span id="txt-submit-signup">Submit Application for Approval</span>
                             </button>
                         </div>
                     </div>
@@ -387,7 +437,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
         function clearSignupForm() {
             const form = document.getElementById('form-signup');
             if (form) form.reset();
-            const fieldIds = ['signup-name', 'signup-phone', 'signup-email', 'signup-team', 'signup-password', 'signup-cpassword'];
+            const fieldIds = ['signup-name', 'signup-phone', 'signup-email', 'signup-team', 'signup-password', 'signup-cpassword', 'signup-amieb', 'signup-license-pdf'];
             fieldIds.forEach(id => {
                 const el = document.getElementById(id);
                 if (el) {
@@ -395,6 +445,41 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                     el.setAttribute('autocomplete', 'off');
                 }
             });
+            const pdfLabel = document.getElementById('signup-license-filename');
+            if (pdfLabel) {
+                pdfLabel.textContent = currentAppLang === 'bn' ? 'একটি বৈধ PDF ফাইল নির্বাচন করুন (সর্বোচ্চ ১০MB)...' : 'Choose a valid PDF file (max 10MB)...';
+                pdfLabel.classList.remove('text-slate-900', 'font-semibold');
+                pdfLabel.classList.add('text-slate-500');
+            }
+        }
+
+        function onLicensePdfSelected(input) {
+            const pdfLabel = document.getElementById('signup-license-filename');
+            if (!input || !input.files || !input.files[0]) {
+                if (pdfLabel) {
+                    pdfLabel.textContent = currentAppLang === 'bn' ? 'একটি বৈধ PDF ফাইল নির্বাচন করুন (সর্বোচ্চ ১০MB)...' : 'Choose a valid PDF file (max 10MB)...';
+                    pdfLabel.classList.remove('text-slate-900', 'font-semibold');
+                    pdfLabel.classList.add('text-slate-500');
+                }
+                return;
+            }
+            const file = input.files[0];
+            if (!file.name.toLowerCase().endsWith('.pdf') || (file.type && file.type !== 'application/pdf')) {
+                showAlert(currentAppLang === 'bn' ? 'অনুগ্রহ করে শুধুমাত্র বৈধ .pdf ফাইল আপলোড করুন।' : 'Please upload a valid .pdf file only.', 'error');
+                input.value = '';
+                return;
+            }
+            if (file.size > 10 * 1024 * 1024) {
+                showAlert(currentAppLang === 'bn' ? 'PDF ফাইলটি অবশ্যই ১০MB বা তার কম হতে হবে।' : 'Licence PDF must be 10MB or smaller.', 'error');
+                input.value = '';
+                return;
+            }
+            document.getElementById('auth-alert')?.classList.add('hidden');
+            if (pdfLabel) {
+                pdfLabel.textContent = file.name;
+                pdfLabel.classList.remove('text-slate-500');
+                pdfLabel.classList.add('text-slate-900', 'font-semibold');
+            }
         }
 
         document.addEventListener('DOMContentLoaded', () => {
@@ -427,7 +512,27 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                     return;
                 }
             }
-            [1, 2, 3].forEach((s) => {
+            if (step === 4) {
+                const division = document.getElementById('signup-division')?.value;
+                const district = document.getElementById('signup-district')?.value;
+                const upazilla = document.getElementById('signup-upazilla')?.value;
+                const password = document.getElementById('signup-password')?.value || '';
+                const cpassword = document.getElementById('signup-cpassword')?.value || '';
+                if (!division || !district || !upazilla) {
+                    showAlert(currentAppLang === 'bn' ? 'অনুগ্রহ করে নির্ধারিত বিভাগ, জেলা ও উপজেলা নির্বাচন করুন।' : 'Please select your assigned Division, District, and Upazilla.', 'error');
+                    return;
+                }
+                if (password.length < 6) {
+                    showAlert(currentAppLang === 'bn' ? 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' : 'Password must be at least 6 characters.', 'error');
+                    return;
+                }
+                if (password !== cpassword) {
+                    showAlert(currentAppLang === 'bn' ? 'পাসওয়ার্ড দুটি মেলেনি।' : 'Passwords do not match.', 'error');
+                    return;
+                }
+                document.getElementById('auth-alert')?.classList.add('hidden');
+            }
+            [1, 2, 3, 4].forEach((s) => {
                 const panel = document.getElementById(`signup-step-${s}`);
                 const ind = document.getElementById(`step-ind-${s}`);
                 if (panel) panel.classList.toggle('hidden', s !== step);
@@ -592,6 +697,9 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             const division = document.getElementById('signup-division').value;
             const district = document.getElementById('signup-district').value;
             const upazilla = document.getElementById('signup-upazilla').value;
+            const amiebNumber = (document.getElementById('signup-amieb')?.value || '').trim().toUpperCase();
+            const licenseInput = document.getElementById('signup-license-pdf');
+            const licenseFile = licenseInput?.files?.[0] || null;
 
             if (password !== cpassword) {
                 showAlert(currentAppLang === 'bn' ? 'পাসওয়ার্ড দুটি মেলেনি।' : 'Passwords do not match.', 'error');
@@ -603,9 +711,19 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 return;
             }
 
+            if (!/^[A-Z]\/\d{5}$/.test(amiebNumber)) {
+                showAlert(currentAppLang === 'bn' ? 'সঠিক ফরম্যাটে AMIEB নম্বর দিন (যেমনঃ A/12345)।' : 'Please enter a valid AMIEB Number in format A/12345.', 'error');
+                return;
+            }
+
+            if (!licenseFile || !licenseFile.name.toLowerCase().endsWith('.pdf')) {
+                showAlert(currentAppLang === 'bn' ? 'অনুগ্রহ করে একটি বৈধ লাইসেন্স PDF ফাইল আপলোড করুন।' : 'Please upload a valid Licence PDF file.', 'error');
+                return;
+            }
+
             const btn = document.getElementById('btn-submit-signup');
             btn.disabled = true;
-            btn.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i><span>Registering...</span>`;
+            btn.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i><span>${currentAppLang === 'bn' ? 'আবেদন জমা হচ্ছে...' : 'Submitting...'}</span>`;
             lucide.createIcons();
 
             try {
@@ -620,6 +738,8 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 formData.append('division', division);
                 formData.append('district', district);
                 formData.append('upazilla', upazilla);
+                formData.append('amieb_number', amiebNumber);
+                formData.append('license_pdf', licenseFile);
 
                 // 1. Direct Supabase Client Auth Signup
                 if (window.supabase) {
@@ -639,7 +759,8 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                                     team_name: team,
                                     division: division,
                                     district: district,
-                                    upazilla: upazilla
+                                    upazilla: upazilla,
+                                    amieb_number: amiebNumber
                                 }
                             }
                         });
@@ -653,21 +774,19 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 const data = await res.json();
 
                 if (data.success) {
-                    // Sign Up first, then Sign In to enter dashboard
-                    await fetch('api/auth.php?action=logout');
-
                     // Clear sensitive password fields and pre-fill email in Sign In view
                     document.getElementById('signup-password').value = '';
                     document.getElementById('signup-cpassword').value = '';
                     document.getElementById('signin-email').value = email;
                     document.getElementById('signin-password').value = '';
-                    
+
+                    const reqId = data.request_id || '----';
                     // Switch to Sign In view
                     showSignInView();
                     showAlert(
-                        currentAppLang === 'bn' 
-                            ? '✅ রেজিস্ট্রেশন সফল হয়েছে! ড্যাশবোর্ডে প্রবেশ করতে অনুগ্রহ করে সাইন ইন করুন।' 
-                            : '✅ Account registered successfully! Please Sign In below to enter your dashboard.', 
+                        currentAppLang === 'bn'
+                            ? `✅ আবেদন জমা হয়েছে (অনুরোধ আইডি: #${reqId})! সেন্ট্রাল অ্যাডমিন যাচাই করে অনুমোদন দেওয়ার পর আপনি সাইন ইন করতে পারবেন।`
+                            : `✅ Application submitted (Request ID: #${reqId})! You can sign in once the Central Admin verifies and approves your account.`,
                         'success'
                     );
                 } else {
@@ -677,7 +796,7 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                 showAlert('Network or server error during registration.', 'error');
             } finally {
                 btn.disabled = false;
-                btn.innerHTML = `<i data-lucide="user-check" class="w-4 h-4"></i><span>${currentAppLang === 'bn' ? 'রেজিস্ট্রেশন সম্পন্ন করে সাইন ইন করুন' : 'Register Account & Proceed to Sign In'}</span>`;
+                btn.innerHTML = `<i data-lucide="user-check" class="w-4 h-4"></i><span>${currentAppLang === 'bn' ? 'অনুমোদনের জন্য আবেদন জমা দিন' : 'Submit Application for Approval'}</span>`;
                 lucide.createIcons();
             }
         }
@@ -710,7 +829,18 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
                         window.location.href = data.redirect;
                     }, 500);
                 } else {
-                    showAlert(data.error || (currentAppLang === 'bn' ? 'ভুল লগইন তথ্য।' : 'Invalid login credentials.'), 'error');
+                    let errMsg = data.error || (currentAppLang === 'bn' ? 'ভুল লগইন তথ্য।' : 'Invalid login credentials.');
+                    if (data.status_code === 'pending') {
+                        const rid = data.request_id || '----';
+                        errMsg = currentAppLang === 'bn'
+                            ? `আপনার অ্যাকাউন্ট আবেদন (আইডি: #${rid}) এখনও সেন্ট্রাল অ্যাডমিনের অনুমোদনের অপেক্ষায় আছে।`
+                            : `Your account request (ID: #${rid}) is pending Central Admin approval.`;
+                    } else if (data.status_code === 'declined') {
+                        errMsg = currentAppLang === 'bn'
+                            ? 'সেন্ট্রাল অ্যাডমিন আপনার অ্যাকাউন্টের আবেদনটি প্রত্যাখ্যান করেছেন।'
+                            : 'Your account request was declined by the Central Admin.';
+                    }
+                    showAlert(errMsg, 'error');
                     btn.disabled = false;
                     btn.innerHTML = `<i data-lucide="arrow-right-circle" class="w-4 h-4"></i><span>${currentAppLang === 'bn' ? 'ড্যাশবোর্ডে প্রবেশ করুন' : 'Sign In to Dashboard'}</span>`;
                     lucide.createIcons();
@@ -731,13 +861,15 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             document.getElementById('card-heading-signup').textContent = isBn ? 'নতুন অ্যাকাউন্ট তৈরি করুন' : 'Register New Account';
             document.getElementById('card-subheading-signup').textContent = isBn ? 'প্রথমে সাইন আপ সম্পন্ন করুন, এরপর সাইন ইন করে ড্যাশবোর্ডে প্রবেশ করুন' : 'Sign up first to create your credentials, then sign in to enter dashboard';
 
-            // 3-Step Progress Indicator & Step Navigation Buttons
+            // 4-Step Progress Indicator & Step Navigation Buttons
             const step1Lbl = document.getElementById('lbl-step-1');
             if (step1Lbl) step1Lbl.textContent = isBn ? 'ভূমিকা' : 'Role';
             const step2Lbl = document.getElementById('lbl-step-2');
             if (step2Lbl) step2Lbl.textContent = isBn ? 'তথ্য' : 'Details';
             const step3Lbl = document.getElementById('lbl-step-3');
             if (step3Lbl) step3Lbl.textContent = isBn ? 'নিরাপত্তা' : 'Security';
+            const step4Lbl = document.getElementById('lbl-step-4');
+            if (step4Lbl) step4Lbl.textContent = isBn ? 'লাইসেন্স' : 'License';
             const nextStep1 = document.getElementById('txt-next-step-1');
             if (nextStep1) nextStep1.textContent = isBn ? 'পরবর্তী ধাপ' : 'Next Step';
             const backStep2 = document.getElementById('txt-back-step-2');
@@ -746,6 +878,10 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             if (nextStep2) nextStep2.textContent = isBn ? 'পরবর্তী ধাপ' : 'Next Step';
             const backStep3 = document.getElementById('txt-back-step-3');
             if (backStep3) backStep3.textContent = isBn ? 'পূর্ববর্তী' : 'Back';
+            const nextStep3 = document.getElementById('txt-next-step-3');
+            if (nextStep3) nextStep3.textContent = isBn ? 'পরবর্তী ধাপ' : 'Next Step';
+            const backStep4 = document.getElementById('txt-back-step-4');
+            if (backStep4) backStep4.textContent = isBn ? 'পূর্ববর্তী' : 'Back';
 
             // Role Selector Headings and Descriptions
             document.getElementById('lbl-role-select').textContent = isBn ? 'অ্যাকাউন্টের ভূমিকা নির্বাচন করুন' : 'Select Account Role';
@@ -766,7 +902,22 @@ $geoHierarchy = BangladeshGeo::getHierarchy();
             document.getElementById('lbl-geo-jurisdiction').innerHTML = `<i data-lucide="map-pin" class="w-3.5 h-3.5 text-amber-600"></i><span>${isBn ? 'নির্ধারিত উপজেলা এরিয়া' : 'Assigned Jurisdiction (Upazilla)'}</span>`;
             document.getElementById('lbl-reg-pwd').textContent = isBn ? 'পাসওয়ার্ড' : 'Password';
             document.getElementById('lbl-reg-cpwd').textContent = isBn ? 'পাসওয়ার্ড নিশ্চিত করুন' : 'Confirm Password';
-            document.getElementById('txt-submit-signup').textContent = isBn ? 'রেজিস্ট্রেশন সম্পন্ন করে সাইন ইন করুন' : 'Register Account & Proceed to Sign In';
+            const step4Heading = document.getElementById('lbl-step4-heading');
+            if (step4Heading) step4Heading.innerHTML = `<i data-lucide="file-badge" class="w-4 h-4 text-sky-600"></i><span>${isBn ? 'পেশাগত যাচাইকরণ ও লাইসেন্স' : 'Professional Verification & Licence'}</span>`;
+            const amiebLbl = document.getElementById('lbl-reg-amieb');
+            if (amiebLbl) amiebLbl.textContent = isBn ? 'AMIEB নম্বর (ফরম্যাট: A/12345)' : 'AMIEB Number (Format: A/12345)';
+            const amiebHint = document.getElementById('hint-reg-amieb');
+            if (amiebHint) amiebHint.textContent = isBn ? 'একটি ইংরেজি অক্ষর, স্ল্যাশ এবং ৫টি সংখ্যা লিখুন (যেমনঃ A/12345)' : 'Enter one letter, a slash, and 5 digits (e.g. A/12345)';
+            const licLbl = document.getElementById('lbl-reg-license');
+            if (licLbl) licLbl.textContent = isBn ? 'লাইসেন্স PDF (বৈধ .pdf ফাইল)' : 'Licence PDF (Valid .pdf file)';
+            const browseTxt = document.getElementById('btn-choose-pdf-txt');
+            if (browseTxt) browseTxt.textContent = isBn ? 'ফাইল বাছুন' : 'Browse';
+            const licInput = document.getElementById('signup-license-pdf');
+            const licFilename = document.getElementById('signup-license-filename');
+            if (licFilename && (!licInput || !licInput.files || !licInput.files[0])) {
+                licFilename.textContent = isBn ? 'একটি বৈধ PDF ফাইল নির্বাচন করুন (সর্বোচ্চ ১০MB)...' : 'Choose a valid PDF file (max 10MB)...';
+            }
+            document.getElementById('txt-submit-signup').textContent = isBn ? 'অনুমোদনের জন্য আবেদন জমা দিন' : 'Submit Application for Approval';
 
             // Input Placeholders (Zero Language Mismatch!)
             const nameInput = document.getElementById('signup-name');

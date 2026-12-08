@@ -49,6 +49,9 @@ function switchAuthorityView(view, subParam) {
     if (view === 'map') {
         view = 'overview';
     }
+    if (view === 'verified' && window.CURRENT_AUTHORITY_USER && window.CURRENT_AUTHORITY_USER.role === 'admin') {
+        view = 'overview';
+    }
     try {
         localStorage.setItem('sorok_auth_active_view', JSON.stringify({ view, subParam: subParam || null }));
     } catch (e) {}
@@ -72,7 +75,9 @@ function switchAuthorityView(view, subParam) {
             records: 'sidebar_hazard_records',
             verified: 'sidebar_verified_repairs',
             analytics: 'sidebar_geo_analytics',
-            'density-analysis': 'sidebar_density_analysis'
+            'density-analysis': 'sidebar_density_analysis',
+            'pending-requests': 'sidebar_pending_requests',
+            'valid-users': 'sidebar_valid_users'
         };
         const key = titleKeys[view] || 'sidebar_overview_title';
         titleEl.setAttribute('data-i18n', key);
@@ -116,6 +121,14 @@ function switchAuthorityView(view, subParam) {
     if (view === 'density-analysis') {
         if (typeof populateAuthDensityAnalysisFilters === 'function') populateAuthDensityAnalysisFilters();
         if (typeof renderAuthDensityAnalysis === 'function') renderAuthDensityAnalysis();
+    }
+
+    // Load Admin Pending Requests or Valid Users when selected
+    if (view === 'pending-requests' && typeof loadAdminPendingRequests === 'function') {
+        loadAdminPendingRequests();
+    }
+    if (view === 'valid-users' && typeof loadAdminValidUsers === 'function') {
+        loadAdminValidUsers();
     }
 
     toggleAuthorityMobileSidebar(false);

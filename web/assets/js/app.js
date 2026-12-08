@@ -476,16 +476,20 @@ function renderTable(reports) {
                     </button>
                 </td>
 
-                <!-- Status Selector -->
+                <!-- Status Selector (Read-Only Badge for Central Admin) -->
                 <td class="py-3.5 px-4">
                     <div class="flex flex-col gap-1">
-                        <select onchange="updateReportStatus('${r.id}', this.value)" class="bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium px-3 py-2 text-slate-800 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer shadow-2xs w-fit">
-                            <option value="reported" ${r.status === 'reported' ? 'selected' : ''}>${t('status_reported')}</option>
-                            <option value="assigned" ${r.status === 'assigned' ? 'selected' : ''}>${t('status_assigned')}</option>
-                            <option value="under_repair" ${r.status === 'under_repair' || r.status === 'in_progress' ? 'selected' : ''}>${t('status_under_repair')}</option>
-                            <option value="resolved" ${r.status === 'resolved' ? 'selected' : ''}>${t('status_resolved')}</option>
-                            <option value="verified" ${r.status === 'verified' ? 'selected' : ''}>${t('status_verified')}</option>
-                        </select>
+                        ${(window.CURRENT_AUTHORITY_USER && window.CURRENT_AUTHORITY_USER.role === 'admin') ? `
+                            ${renderReadOnlyStatusBadge(r.status)}
+                        ` : `
+                            <select onchange="updateReportStatus('${r.id}', this.value)" class="bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium px-3 py-2 text-slate-800 focus:outline-none focus:bg-white focus:border-sky-500 cursor-pointer shadow-2xs w-fit">
+                                <option value="reported" ${r.status === 'reported' ? 'selected' : ''}>${t('status_reported')}</option>
+                                <option value="assigned" ${r.status === 'assigned' ? 'selected' : ''}>${t('status_assigned')}</option>
+                                <option value="under_repair" ${r.status === 'under_repair' || r.status === 'in_progress' ? 'selected' : ''}>${t('status_under_repair')}</option>
+                                <option value="resolved" ${r.status === 'resolved' ? 'selected' : ''}>${t('status_resolved')}</option>
+                                <option value="verified" ${r.status === 'verified' ? 'selected' : ''}>${t('status_verified')}</option>
+                            </select>
+                        `}
                         ${r.assigned_crew ? `<div class="text-xs text-slate-500 mt-0.5 truncate max-w-[200px]" title="${r.assigned_crew}">${t('crew_label')} ${r.assigned_crew}</div>` : ''}
                         ${(r.status === 'resolved' || r.repair_image_url) ? `
                             <button type="button" onclick="openRepairedPhotoInspectionModal('${r.id}')"
@@ -542,8 +546,31 @@ function getUserAvatarBg(name) {
     return colors[Math.abs(hash) % colors.length];
 }
 
+// Read-only running status badge for Central Admin
+function renderReadOnlyStatusBadge(status) {
+    const s = (status || 'reported').toLowerCase();
+    const map = {
+        reported: { cls: 'bg-amber-50 text-amber-800 border-amber-200', key: 'status_reported' },
+        detected: { cls: 'bg-amber-50 text-amber-800 border-amber-200', key: 'status_reported' },
+        assigned: { cls: 'bg-sky-50 text-sky-800 border-sky-200', key: 'status_assigned' },
+        under_repair: { cls: 'bg-indigo-50 text-indigo-800 border-indigo-200', key: 'status_under_repair' },
+        in_progress: { cls: 'bg-indigo-50 text-indigo-800 border-indigo-200', key: 'status_under_repair' },
+        resolved: { cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', key: 'status_resolved' },
+        verified: { cls: 'bg-teal-50 text-teal-800 border-teal-200', key: 'status_verified' },
+        repair_submitted: { cls: 'bg-cyan-50 text-cyan-800 border-cyan-200', key: 'status_repair_submitted' },
+        verified_repaired: { cls: 'bg-emerald-100 text-emerald-900 border-emerald-300', key: 'status_verified_repaired' },
+        rework_required: { cls: 'bg-rose-50 text-rose-800 border-rose-200', key: 'status_rework_required' },
+        rejected: { cls: 'bg-slate-100 text-slate-700 border-slate-300', key: 'status_rejected' }
+    };
+    const cfg = map[s] || map.reported;
+    return `<span class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold border ${cfg.cls} w-fit">${t(cfg.key)}</span>`;
+}
+
 // Quick status change from dropdown & Verification Sign-Off
 async function updateReportStatus(reportId, newStatus, customNotes = '') {
+    if (window.CURRENT_AUTHORITY_USER && window.CURRENT_AUTHORITY_USER.role === 'admin') {
+        return;
+    }
     // If authority selects 'assigned', pop up the Upazilla Crew Assignment Modal
     if (newStatus === 'assigned') {
         openAssignCrewModal(reportId);

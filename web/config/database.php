@@ -157,10 +157,40 @@ class Database {
             phone TEXT,
             team_name TEXT,
             avatar_url TEXT,
+            request_id TEXT,
+            amieb_number TEXT,
+            license_pdf_url TEXT,
+            reviewed_at DATETIME,
+            reviewed_by TEXT,
             status TEXT NOT NULL DEFAULT 'active',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );";
         $pdo->exec($sqlUsers);
-        try { $pdo->exec("ALTER TABLE users ADD COLUMN avatar_url TEXT"); } catch (Throwable $e) {}
+        $userCols = [
+            "avatar_url TEXT",
+            "request_id TEXT",
+            "amieb_number TEXT",
+            "license_pdf_url TEXT",
+            "reviewed_at DATETIME",
+            "reviewed_by TEXT"
+        ];
+        foreach ($userCols as $uCol) {
+            try { $pdo->exec("ALTER TABLE users ADD COLUMN {$uCol}"); } catch (Throwable $e) {}
+        }
+
+        // Ensure default Central Admin exists if no admin user is present
+        $adminCount = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
+        if ($adminCount === 0) {
+            $adminStmt = $pdo->prepare("
+                INSERT OR IGNORE INTO users (id, name, email, password_hash, role, division, district, upazilla, phone, team_name, status)
+                VALUES (:id, :name, :email, :password_hash, 'admin', 'Dhaka', 'Dhaka', 'National HQ', '+880 1700-000001', 'Central Admin Directorate', 'active')
+            ");
+            $adminStmt->execute([
+                ':id' => 'USR-ADMIN-001',
+                ':name' => 'Central Admin',
+                ':email' => 'admin@amarpath.gov.bd',
+                ':password_hash' => password_hash('admin123', PASSWORD_DEFAULT)
+            ]);
+        }
     }
 }

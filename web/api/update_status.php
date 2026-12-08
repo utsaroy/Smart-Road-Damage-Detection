@@ -55,6 +55,14 @@ try {
     // Road Authority can change any defect status and assign any crew.
     // Construction Crew can ONLY change defects assigned to their own ID or Name!
     $authUser = Auth::user();
+    if ($authUser && ($authUser['role'] ?? '') === 'admin') {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'error' => 'Central Admin has read-only access to hazard reports and cannot modify status.'
+        ]);
+        exit;
+    }
     if ($authUser && $authUser['role'] === 'crew') {
         $existingCrewId = $existing['assigned_crew_id'] ?? '';
         $existingCrewName = strtolower($existing['assigned_crew'] ?? '');
@@ -100,7 +108,7 @@ try {
     $verified_notes = !empty($_POST['verified_notes']) ? trim($_POST['verified_notes']) : ($existing['verified_notes'] ?? null);
 
     if (in_array($new_status, ['verified', 'verified_repaired'], true)) {
-        if ($authUser && ($authUser['role'] ?? '') === 'authority') {
+        if ($authUser && in_array($authUser['role'] ?? '', ['authority', 'admin'], true)) {
             $verified_by_id = $authUser['id'] ?? 'auth_admin';
             $verified_by_name = $authUser['name'] ?? 'Road Authority Engineer';
             $verified_at = date('Y-m-d H:i:s');
@@ -118,7 +126,7 @@ try {
     // Handle repair proof image upload if provided (ONLY Field Crew can upload repair proof photos)
     $repair_image_url = $existing['repair_image_url'] ?? null;
     if (!empty($_FILES['repair_image']) && $_FILES['repair_image']['error'] === UPLOAD_ERR_OK) {
-        if ($authUser && ($authUser['role'] ?? '') === 'authority') {
+        if ($authUser && in_array($authUser['role'] ?? '', ['authority', 'admin'], true)) {
             http_response_code(403);
             echo json_encode([
                 'success' => false,
@@ -156,7 +164,7 @@ try {
         $new_status = 'rejected';
     } elseif ($action === 'certify_repair') {
         $new_status = 'verified_repaired';
-        if ($authUser && ($authUser['role'] ?? '') === 'authority') {
+        if ($authUser && in_array($authUser['role'] ?? '', ['authority', 'admin'], true)) {
             $verified_by_id = $authUser['id'] ?? 'auth_admin';
             $verified_by_name = $authUser['name'] ?? 'Road Authority Engineer';
         } elseif (!empty($_POST['verified_by_id'])) {
@@ -169,7 +177,7 @@ try {
         $verified_at = date('Y-m-d H:i:s');
     } elseif ($action === 'request_rework') {
         $new_status = 'rework_required';
-        if ($authUser && ($authUser['role'] ?? '') === 'authority') {
+        if ($authUser && in_array($authUser['role'] ?? '', ['authority', 'admin'], true)) {
             $verified_by_id = $authUser['id'] ?? 'auth_admin';
             $verified_by_name = $authUser['name'] ?? 'Road Authority Engineer';
         } elseif (!empty($_POST['verified_by_id'])) {

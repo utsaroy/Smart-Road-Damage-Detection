@@ -178,9 +178,14 @@ require_once __DIR__ . '/includes/header.php';
                     <p class="text-xs sm:text-sm text-slate-500" data-i18n="profile_subtitle">View and update your registered authority information</p>
                 </div>
             </div>
+            <?php
+                $profRole = $currentUser['role'] ?? 'authority';
+                $profRoleKey = ($profRole === 'admin') ? 'role_badge_admin' : (($profRole === 'crew') ? 'role_badge_crew' : 'role_badge_authority');
+                $profRoleLabel = ($profRole === 'admin') ? 'Admin Dashboard' : $profRole;
+            ?>
             <span class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider bg-sky-50 text-sky-700 border border-sky-200"
-                  data-i18n="<?= ($currentUser['role'] ?? 'authority') === 'crew' ? 'role_badge_crew' : 'role_badge_authority' ?>">
-                <?= htmlspecialchars($currentUser['role'] ?? 'authority') ?>
+                  data-i18n="<?= $profRoleKey ?>">
+                <?= htmlspecialchars($profRoleLabel) ?>
             </span>
         </div>
 
@@ -216,6 +221,7 @@ require_once __DIR__ . '/includes/header.php';
             <div>
                 <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_name">Full Name</label>
                 <input type="text" name="name" required value="<?= htmlspecialchars($currentUser['name'] ?? '') ?>"
+                       placeholder="Enter your full name" data-i18n-placeholder="profile_name_ph"
                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
             <div>
@@ -226,23 +232,29 @@ require_once __DIR__ . '/includes/header.php';
             <div>
                 <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_phone">Phone Number</label>
                 <input type="text" name="phone" value="<?= htmlspecialchars($currentUser['phone'] ?? '') ?>"
+                       placeholder="+880 17XX-XXXXXX" data-i18n-placeholder="profile_phone_ph"
                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
+            <?php if (($currentUser['role'] ?? '') !== 'admin'): ?>
             <div>
                 <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_division">Division</label>
                 <input type="text" name="division" value="<?= htmlspecialchars($currentUser['division'] ?? '') ?>"
+                       placeholder="e.g. Dhaka" data-i18n-placeholder="profile_division_ph"
                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
             <div>
                 <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_district">District</label>
                 <input type="text" name="district" value="<?= htmlspecialchars($currentUser['district'] ?? '') ?>"
+                       placeholder="e.g. Dhaka" data-i18n-placeholder="profile_district_ph"
                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
             <div>
                 <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_upazilla">Upazilla</label>
                 <input type="text" name="upazilla" value="<?= htmlspecialchars($currentUser['upazilla'] ?? '') ?>"
+                       placeholder="e.g. Gulshan" data-i18n-placeholder="profile_upazilla_ph"
                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm sm:text-base text-slate-900 focus:outline-none focus:bg-white focus:border-sky-500">
             </div>
+            <?php endif; ?>
             <div class="md:col-span-2 lg:col-span-3">
                 <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1" data-i18n="profile_new_password">New Password (Optional, min 6 chars)</label>
                 <div class="relative">
@@ -707,6 +719,201 @@ require_once __DIR__ . '/includes/header.php';
         </div>
     </section>
 
+    <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+    <!-- ================= ADMIN SEGMENT 1: PENDING REQUESTS ================= -->
+    <section data-auth-view="pending-requests" class="hidden space-y-6">
+        <div class="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-200 shrink-0">
+                    <i data-lucide="user-check" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900" data-i18n="admin_pending_title">Pending Account Requests</h2>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-0.5" data-i18n="admin_pending_subtitle">Verify AMIEB credentials and Licence PDF before approving Authority or Crew access</p>
+                </div>
+            </div>
+            <button type="button" onclick="loadAdminPendingRequests()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 border border-slate-200 flex items-center gap-1.5 cursor-pointer self-start sm:self-auto">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span data-i18n="map_refresh_btn">Refresh</span>
+            </button>
+        </div>
+
+        <!-- Segmented Toggle: Authority vs Crew -->
+        <div class="flex items-center justify-between flex-wrap gap-3">
+            <div class="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 select-none shadow-2xs" role="tablist">
+                <button type="button" id="pending-tab-authority" onclick="switchAdminPendingTab('authority')"
+                        class="px-4 py-2 rounded-lg transition-all duration-150 font-bold text-xs sm:text-sm bg-white text-sky-700 shadow-xs cursor-pointer flex items-center gap-2">
+                    <i data-lucide="shield-check" class="w-4 h-4"></i>
+                    <span data-i18n="admin_tab_authority">Authority</span>
+                    <span id="pending-auth-count" class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-50 text-sky-700 border border-sky-200">0</span>
+                </button>
+                <button type="button" id="pending-tab-crew" onclick="switchAdminPendingTab('crew')"
+                        class="px-4 py-2 rounded-lg transition-all duration-150 font-bold text-xs sm:text-sm text-slate-600 hover:text-slate-900 cursor-pointer flex items-center gap-2">
+                    <i data-lucide="hard-hat" class="w-4 h-4"></i>
+                    <span data-i18n="admin_tab_crew">Crew</span>
+                    <span id="pending-crew-count" class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">0</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Authority Pending Requests -->
+        <div id="pending-authority-panel" class="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <div class="flex items-center gap-3">
+                    <span class="w-9 h-9 rounded-lg bg-sky-50 text-sky-600 border border-sky-200 flex items-center justify-center">
+                        <i data-lucide="shield-check" class="w-5 h-5"></i>
+                    </span>
+                    <h3 class="text-lg sm:text-xl font-bold text-slate-900" data-i18n="admin_pending_authority_heading">Authority Requests</h3>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-sm sm:text-base font-extrabold text-slate-700 bg-slate-50/70">
+                            <th class="py-3.5 px-4" data-i18n="admin_th_request_id">Request ID</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_name">Name</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_role">Role</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_district">District</th>
+                            <th class="py-3.5 px-4 text-right" data-i18n="th_actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pending-authority-tbody" class="divide-y divide-slate-100 text-sm sm:text-base text-slate-700">
+                        <tr><td colspan="5" class="py-6 text-center text-slate-400 text-sm">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Crew Pending Requests -->
+        <div id="pending-crew-panel" class="hidden bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <div class="flex items-center gap-3">
+                    <span class="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center">
+                        <i data-lucide="hard-hat" class="w-5 h-5"></i>
+                    </span>
+                    <h3 class="text-lg sm:text-xl font-bold text-slate-900" data-i18n="admin_pending_crew_heading">Crew Requests</h3>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-sm sm:text-base font-extrabold text-slate-700 bg-slate-50/70">
+                            <th class="py-3.5 px-4" data-i18n="admin_th_request_id">Request ID</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_name">Name</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_role">Role</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_district">District</th>
+                            <th class="py-3.5 px-4 text-right" data-i18n="th_actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pending-crew-tbody" class="divide-y divide-slate-100 text-sm sm:text-base text-slate-700">
+                        <tr><td colspan="5" class="py-6 text-center text-slate-400 text-sm">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= ADMIN SEGMENT 2: VALID REGISTERED USERS ================= -->
+    <section data-auth-view="valid-users" class="hidden space-y-6">
+        <div class="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200 shrink-0">
+                    <i data-lucide="users" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900" data-i18n="admin_valid_title">Registered Valid Users</h2>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-0.5" data-i18n="admin_valid_subtitle">All approved and active Road Authority and Construction Crew accounts</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <input type="text" id="valid-users-search" oninput="renderAdminValidUsers()" placeholder="Search name, email, district..."
+                       data-i18n-placeholder="admin_valid_search_ph"
+                       class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:bg-white focus:border-sky-500">
+                <button type="button" onclick="loadAdminValidUsers()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 border border-slate-200 flex items-center gap-1.5 cursor-pointer">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                    <span data-i18n="map_refresh_btn">Refresh</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Segmented Toggle: Registered Authorities vs Registered Crews -->
+        <div class="flex items-center justify-between flex-wrap gap-3">
+            <div class="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 select-none shadow-2xs" role="tablist">
+                <button type="button" id="valid-tab-authority" onclick="switchAdminValidTab('authority')"
+                        class="px-4 py-2 rounded-lg transition-all duration-150 font-bold text-xs sm:text-sm bg-white text-sky-700 shadow-xs cursor-pointer flex items-center gap-2">
+                    <i data-lucide="shield-check" class="w-4 h-4"></i>
+                    <span data-i18n="admin_tab_authority">Authority</span>
+                    <span id="valid-auth-count" class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-50 text-sky-700 border border-sky-200">0</span>
+                </button>
+                <button type="button" id="valid-tab-crew" onclick="switchAdminValidTab('crew')"
+                        class="px-4 py-2 rounded-lg transition-all duration-150 font-bold text-xs sm:text-sm text-slate-600 hover:text-slate-900 cursor-pointer flex items-center gap-2">
+                    <i data-lucide="hard-hat" class="w-4 h-4"></i>
+                    <span data-i18n="admin_tab_crew">Crew</span>
+                    <span id="valid-crew-count" class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">0</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Valid Authority Users -->
+        <div id="valid-authority-panel" class="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <div class="flex items-center gap-3">
+                    <span class="w-9 h-9 rounded-lg bg-sky-50 text-sky-600 border border-sky-200 flex items-center justify-center">
+                        <i data-lucide="shield-check" class="w-5 h-5"></i>
+                    </span>
+                    <h3 class="text-lg sm:text-xl font-bold text-slate-900" data-i18n="admin_valid_authority_heading">Registered Authorities</h3>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-sm sm:text-base font-extrabold text-slate-700 bg-slate-50/70">
+                            <th class="py-3.5 px-4" data-i18n="admin_th_name">Name</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_role">Role</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_district">District</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_amieb">AMIEB No.</th>
+                            <th class="py-3.5 px-4" data-i18n="profile_email">Email Address</th>
+                            <th class="py-3.5 px-4 text-right" data-i18n="th_actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="valid-authority-tbody" class="divide-y divide-slate-100 text-sm sm:text-base text-slate-700">
+                        <tr><td colspan="6" class="py-6 text-center text-slate-400 text-sm">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Valid Crew Users -->
+        <div id="valid-crew-panel" class="hidden bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <div class="flex items-center gap-3">
+                    <span class="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center">
+                        <i data-lucide="hard-hat" class="w-5 h-5"></i>
+                    </span>
+                    <h3 class="text-lg sm:text-xl font-bold text-slate-900" data-i18n="admin_valid_crew_heading">Registered Crews</h3>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-sm sm:text-base font-extrabold text-slate-700 bg-slate-50/70">
+                            <th class="py-3.5 px-4" data-i18n="admin_th_name">Name</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_role">Role</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_district">District</th>
+                            <th class="py-3.5 px-4" data-i18n="admin_th_amieb">AMIEB No.</th>
+                            <th class="py-3.5 px-4" data-i18n="profile_email">Email Address</th>
+                            <th class="py-3.5 px-4 text-right" data-i18n="th_actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="valid-crew-tbody" class="divide-y divide-slate-100 text-sm sm:text-base text-slate-700">
+                        <tr><td colspan="6" class="py-6 text-center text-slate-400 text-sm">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    <?php endif; ?>
+
 </main>
 
 <!-- Detailed Inspection Modal (Clean Administrative Modal) -->
@@ -865,10 +1072,18 @@ require_once __DIR__ . '/includes/header.php';
                 <form id="authority-action-form" onsubmit="handleAuthorityFormSubmit(event)" class="space-y-3.5">
                     <input type="hidden" id="form-report-id" name="report_id" value="">
 
+                    <?php $isCentralAdminRole = (($currentUser['role'] ?? '') === 'admin'); ?>
+                    <?php if ($isCentralAdminRole): ?>
+                    <div class="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-800 flex items-center gap-2">
+                        <i data-lucide="eye" class="w-4 h-4 shrink-0"></i>
+                        <span data-i18n="admin_readonly_notice">View-Only Mode: Central Admin can inspect running status, but cannot modify hazard statuses.</span>
+                    </div>
+                    <?php endif; ?>
+
                     <!-- Status Selector -->
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1" data-i18n="modal_form_status">Lifecycle Status</label>
-                        <select id="form-status" name="status" class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+                        <select id="form-status" name="status" <?= $isCentralAdminRole ? 'disabled' : '' ?> class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 <?= $isCentralAdminRole ? 'bg-slate-100 cursor-not-allowed opacity-80' : 'cursor-pointer' ?>">
                             <option value="reported" data-i18n="modal_opt_reported">⏳ Pending Inspection</option>
                             <option value="verified" data-i18n="modal_opt_verified">🔍 Field Verified</option>
                             <option value="assigned" data-i18n="modal_opt_assigned">👷 Crew Assigned</option>
@@ -915,6 +1130,7 @@ require_once __DIR__ . '/includes/header.php';
                                class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 cursor-pointer">
                     </div>
 
+                    <?php if (!$isCentralAdminRole): ?>
                     <!-- Engineer Quick Controls -->
                     <div class="flex flex-wrap items-center gap-2 pt-1">
                         <button type="button" onclick="saveEngineerNotesOnly()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition cursor-pointer">
@@ -934,6 +1150,13 @@ require_once __DIR__ . '/includes/header.php';
                             <span data-i18n="modal_btn_save">Save Action</span>
                         </button>
                     </div>
+                    <?php else: ?>
+                    <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
+                        <button type="button" onclick="closeInspectionModal()" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer" data-i18n="modal_btn_cancel">
+                            Close
+                        </button>
+                    </div>
+                    <?php endif; ?>
                 </form>
 
             </div>
@@ -1023,6 +1246,9 @@ require_once __DIR__ . '/includes/header.php';
 <script src="assets/js/map.js?v=<?= time() ?>"></script>
 <script src="assets/js/density_chart.js?v=<?= time() ?>"></script>
 <script src="assets/js/app.js?v=<?= time() ?>"></script>
+<?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+<script src="assets/js/admin_users.js?v=<?= time() ?>"></script>
+<?php endif; ?>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
 
@@ -1135,6 +1361,7 @@ require_once __DIR__ . '/includes/header.php';
                 <button type="button" onclick="closeRepairedPhotoModal()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-800 transition cursor-pointer" id="rpm-btn-cancel">
                     Cancel
                 </button>
+                <?php if (($currentUser['role'] ?? '') !== 'admin'): ?>
                 <button type="button" onclick="requestReworkFromModal()"
                         class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition flex items-center gap-1.5 cursor-pointer">
                     <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
@@ -1145,7 +1372,123 @@ require_once __DIR__ . '/includes/header.php';
                     <i data-lucide="shield-check" class="w-4 h-4"></i>
                     <span id="rpm-btn-verify-text">Approve & Mark as Verified</span>
                 </button>
+                <?php endif; ?>
             </div>
         </div>
     </div>
 </div>
+
+<?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+<!-- Modal: Admin View Application / User Details -->
+<div id="admin-user-details-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl p-6 text-slate-800 space-y-5">
+        <!-- Header -->
+        <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div class="flex items-center gap-3">
+                <div id="aud-role-icon" class="w-10 h-10 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center border border-sky-200 shrink-0">
+                    <i data-lucide="user-check" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h3 class="text-lg font-bold text-slate-900" data-i18n="admin_modal_title">Application &amp; Account Details</h3>
+                        <span id="aud-request-badge" class="px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">#----</span>
+                        <span id="aud-status-badge" class="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase bg-amber-50 text-amber-700 border border-amber-200">PENDING</span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5" data-i18n="admin_modal_subtitle">Review submitted credentials, jurisdiction, AMIEB number, and Licence PDF</p>
+                </div>
+            </div>
+            <button type="button" onclick="closeAdminUserDetailsModal()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition text-lg font-semibold cursor-pointer">&times;</button>
+        </div>
+
+        <input type="hidden" id="aud-user-id" value="">
+
+        <!-- Application Details Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 bg-slate-50 rounded-xl p-4 border border-slate-200 text-xs">
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="admin_th_name">Full Name</span>
+                <strong id="aud-name" class="text-sm text-slate-900 block mt-0.5">--</strong>
+            </div>
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="admin_th_role">Role</span>
+                <strong id="aud-role" class="text-sm text-slate-900 block mt-0.5">--</strong>
+            </div>
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="admin_th_amieb">AMIEB Number</span>
+                <strong id="aud-amieb" class="text-sm font-mono text-sky-700 block mt-0.5">--</strong>
+            </div>
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="profile_email">Email Address</span>
+                <span id="aud-email" class="text-slate-800 font-medium block mt-0.5 break-all">--</span>
+            </div>
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="profile_phone">Phone Number</span>
+                <span id="aud-phone" class="text-slate-800 font-medium block mt-0.5">--</span>
+            </div>
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="profile_team">Team / Unit Name</span>
+                <span id="aud-team" class="text-slate-800 font-medium block mt-0.5">--</span>
+            </div>
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="profile_division">Division</span>
+                <span id="aud-division" class="text-slate-800 font-medium block mt-0.5">--</span>
+            </div>
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="profile_district">District</span>
+                <span id="aud-district" class="text-slate-800 font-medium block mt-0.5">--</span>
+            </div>
+            <div>
+                <span class="text-[10px] font-bold uppercase text-slate-400 block" data-i18n="profile_upazilla">Upazilla</span>
+                <span id="aud-upazilla" class="text-slate-800 font-medium block mt-0.5">--</span>
+            </div>
+            <div class="sm:col-span-2 lg:col-span-3 pt-2 border-t border-slate-200 flex items-center justify-between flex-wrap gap-2">
+                <span class="text-[11px] text-slate-500">
+                    <span data-i18n="admin_lbl_applied_at">Submitted:</span>
+                    <strong id="aud-created-at" class="text-slate-700">--</strong>
+                </span>
+                <span class="text-[11px] text-slate-500 font-mono">
+                    ID: <strong id="aud-uid-display" class="text-slate-700">--</strong>
+                </span>
+            </div>
+        </div>
+
+        <!-- Licence PDF Document Section -->
+        <div class="space-y-2">
+            <div class="flex items-center justify-between">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                    <i data-lucide="file-text" class="w-4 h-4 text-rose-600"></i>
+                    <span data-i18n="admin_lbl_license_pdf">Uploaded Licence PDF</span>
+                </h4>
+                <a id="aud-pdf-download" href="#" target="_blank" rel="noopener"
+                   class="hidden px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold items-center gap-1.5 transition">
+                    <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                    <span data-i18n="admin_btn_open_pdf">Open PDF in New Tab</span>
+                </a>
+            </div>
+            <div id="aud-pdf-container" class="rounded-xl border border-slate-200 bg-slate-100 overflow-hidden">
+                <iframe id="aud-pdf-frame" src="" class="w-full h-72 bg-white hidden" title="Licence PDF Preview"></iframe>
+                <div id="aud-pdf-empty" class="py-10 text-center text-xs text-slate-400" data-i18n="admin_no_pdf">No Licence PDF uploaded for this account.</div>
+            </div>
+        </div>
+
+        <!-- Bottom Action Buttons (Accept / Decline for pending requests) -->
+        <div class="flex items-center justify-between pt-3 border-t border-slate-100 flex-wrap gap-2">
+            <button type="button" onclick="closeAdminUserDetailsModal()"
+                    class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-i18n="modal_btn_cancel">
+                Close
+            </button>
+            <div id="aud-decision-actions" class="flex items-center gap-2.5">
+                <button type="button" id="aud-btn-decline" onclick="submitAdminDecision('decline')"
+                        class="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+                    <i data-lucide="x-circle" class="w-4 h-4"></i>
+                    <span data-i18n="admin_btn_decline">Decline</span>
+                </button>
+                <button type="button" id="aud-btn-accept" onclick="submitAdminDecision('accept')"
+                        class="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                    <span data-i18n="admin_btn_accept">Accept</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+<?php endif; ?>

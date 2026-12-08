@@ -12,7 +12,7 @@ $authUser = Auth::user();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= htmlspecialchars(APP_NAME) ?> - Road Authority Portal</title>
+    <title><?= htmlspecialchars(APP_NAME) ?> - <?= (($authUser['role'] ?? '') === 'admin') ? 'Admin Dashboard' : 'Road Authority Portal' ?></title>
     <link rel="icon" type="image/png" href="assets/images/logo.png">
     
     <!-- Tailwind CSS CDN -->
@@ -134,10 +134,12 @@ $authUser = Auth::user();
                                 class="sidebar-sub-btn">
                             <span class="truncate" data-i18n="sidebar_resolved">Resolved</span>
                         </button>
+                        <?php if (($authUser['role'] ?? '') !== 'admin'): ?>
                         <button type="button" data-auth-nav="verified" onclick="switchAuthorityView('verified')"
                                 class="sidebar-sub-btn">
                             <span class="truncate" data-i18n="sidebar_verified_repairs">Verified Repairs</span>
                         </button>
+                        <?php endif; ?>
                     </div>
                 </div>
 
@@ -162,6 +164,27 @@ $authUser = Auth::user();
                         </button>
                     </div>
                 </div>
+
+                <?php if (($authUser['role'] ?? '') === 'admin'): ?>
+                <!-- Group 3: Central Admin User & Request Management -->
+                <div class="border-t border-slate-200/90 my-3.5"></div>
+                <div class="px-2 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400" data-i18n="sidebar_admin_control">Admin Control</div>
+                <button type="button" data-auth-nav="pending-requests" onclick="switchAuthorityView('pending-requests')"
+                        class="sidebar-nav-btn">
+                    <span class="flex items-center gap-3 min-w-0">
+                        <i data-lucide="user-check" class="w-4 h-4 shrink-0 text-amber-600"></i>
+                        <span class="sidebar-label truncate" data-i18n="sidebar_pending_requests">Pending Requests</span>
+                    </span>
+                    <span id="admin-pending-badge" class="hidden ml-auto px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">0</span>
+                </button>
+                <button type="button" data-auth-nav="valid-users" onclick="switchAuthorityView('valid-users')"
+                        class="sidebar-nav-btn">
+                    <span class="flex items-center gap-3 min-w-0">
+                        <i data-lucide="users" class="w-4 h-4 shrink-0 text-emerald-600"></i>
+                        <span class="sidebar-label truncate" data-i18n="sidebar_valid_users">Valid Users</span>
+                    </span>
+                </button>
+                <?php endif; ?>
             </nav>
         </div>
 
@@ -178,8 +201,13 @@ $authUser = Auth::user();
                     </div>
                     <div class="sidebar-user-meta flex flex-col min-w-0">
                         <span class="text-xs font-bold text-slate-800 truncate"><?= htmlspecialchars($authUser['name']) ?></span>
+                        <?php
+                            $uRole = $authUser['role'] ?? 'authority';
+                            $uRoleKey = ($uRole === 'admin') ? 'role_badge_admin' : (($uRole === 'crew') ? 'role_badge_crew' : 'role_badge_authority');
+                            $uRoleLabel = ($uRole === 'admin') ? 'Admin Dashboard' : $uRole;
+                        ?>
                         <span class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider truncate"
-                              data-i18n="<?= ($authUser['role'] ?? 'authority') === 'crew' ? 'role_badge_crew' : 'role_badge_authority' ?>"><?= htmlspecialchars($authUser['role']) ?></span>
+                              data-i18n="<?= $uRoleKey ?>"><?= htmlspecialchars($uRoleLabel) ?></span>
                     </div>
                 </div>
             <?php else: ?>
@@ -207,7 +235,11 @@ $authUser = Auth::user();
                     <div class="flex flex-col min-w-0">
                         <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
                             <span class="text-xl sm:text-2xl font-black text-slate-900 leading-normal pr-1.5" data-i18n="app_title">Sorok Surokkha</span>
-                            <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 shrink-0" data-i18n="authority_badge">Road Authority</span>
+                            <?php if (($authUser['role'] ?? '') === 'admin'): ?>
+                                <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0" data-i18n="admin_badge">Admin Dashboard</span>
+                            <?php else: ?>
+                                <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 shrink-0" data-i18n="authority_badge">Road Authority</span>
+                            <?php endif; ?>
                         </div>
                         <span class="text-xs sm:text-sm text-slate-500 font-medium hidden sm:block truncate mt-0.5" data-i18n="app_subtitle">Hazard Monitoring & Pothole Repair Management</span>
                     </div>

@@ -31,8 +31,7 @@ try {
 
         $stmt = $db->prepare("
             SELECT * FROM users
-            WHERE status = 'active'
-              AND (
+            WHERE (
                 LOWER(email) = LOWER(:ident)
                 OR LOWER(id) = LOWER(:ident)
                 OR LOWER(name) = LOWER(:ident)
@@ -59,6 +58,35 @@ try {
         if (!$user) {
             http_response_code(401);
             echo json_encode(['success' => false, 'error' => 'Invalid email/username or password.']);
+            exit;
+        }
+
+        $userStatus = strtolower(trim($user['status'] ?? 'active'));
+        if ($userStatus === 'pending') {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'status_code' => 'pending',
+                'request_id' => $user['request_id'] ?? '',
+                'error' => 'Your account request (ID: #' . ($user['request_id'] ?? '----') . ') is pending Central Admin approval.'
+            ]);
+            exit;
+        }
+        if ($userStatus === 'declined' || $userStatus === 'rejected') {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'status_code' => 'declined',
+                'error' => 'Your account request was declined by the Central Admin.'
+            ]);
+            exit;
+        }
+        if ($userStatus !== 'active') {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'error' => 'This account is not active.'
+            ]);
             exit;
         }
 
@@ -94,6 +122,7 @@ try {
         $district = trim($_POST['district'] ?? '');
         $upazilla = trim($_POST['upazilla'] ?? '');
         $team_name = trim($_POST['team_name'] ?? '');
+        $amieb_number = strtoupper(trim($_POST['amieb_number'] ?? ''));
 
         if (empty($name) || empty($email) || empty($password)) {
             http_response_code(400);
@@ -111,13 +140,68 @@ try {
             exit;
         }
 
+        if (!preg_match('/^[A-Z]\/\d{5}$/', $amieb_number)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Valid AMIEB Number in format A/12345 is required.']);
+            exit;
+        }
+
+        if (!isset($_FILES['license_pdf']) || $_FILES['license_pdf']['error'] !== UPLOAD_ERR_OK) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Please upload a valid Licence PDF file.']);
+            exit;
+        }
+
+        if ($_FILES['license_pdf']['size'] > 10 * 1024 * 1024) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Licence PDF must be 10MB or smaller.']);
+            exit;
+        }
+
+        $tmpPdf = $_FILES['license_pdf']['tmp_name'];
+        $origName = $_FILES['license_pdf']['name'] ?? '';
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        $headBytes = @file_get_contents($tmpPdf, false, null, 0, 5);
+        if ($ext !== 'pdf' || $headBytes !== '%PDF-') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Uploaded file must be a valid PDF document (.pdf).']);
+            exit;
+        }
+
         // Check if email already taken
-        $check = $db->prepare("SELECT id FROM users WHERE email = :email");
+        $check = $db->prepare("SELECT id FROM users WHERE LOWER(email) = LOWER(:email)");
         $check->execute([':email' => $email]);
         if ($check->fetch()) {
             http_response_code(409);
             echo json_encode(['success' => false, 'error' => 'An account with this email address already exists.']);
             exit;
+        }
+
+        $licenseDir = __DIR__ . '/../uploads/licenses';
+        if (!is_dir($licenseDir)) {
+            mkdir($licenseDir, 0775, true);
+        }
+        $pdfFileName = 'license_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.pdf';
+        if (!move_uploaded_file($tmpPdf, $licenseDir . '/' . $pdfFileName)) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Could not save uploaded Licence PDF.']);
+            exit;
+        }
+        $license_pdf_url = 'uploads/licenses/' . $pdfFileName;
+
+        // Generate unique 4-digit Request ID
+        $request_id = '';
+        for ($attempt = 0; $attempt < 30; $attempt++) {
+            $candidateReqId = (string)random_int(1000, 9999);
+            $chkReq = $db->prepare("SELECT id FROM users WHERE request_id = :rid LIMIT 1");
+            $chkReq->execute([':rid' => $candidateReqId]);
+            if (!$chkReq->fetch()) {
+                $request_id = $candidateReqId;
+                break;
+            }
+        }
+        if ($request_id === '') {
+            $request_id = (string)random_int(1000, 9999);
         }
 
         $id = ($role === 'authority') ? 'USR-AUTH-' . strtoupper(substr(uniqid(), -6)) : 'USR-CREW-' . strtoupper(substr(uniqid(), -6));
@@ -128,8 +212,8 @@ try {
         }
 
         $stmt = $db->prepare("
-            INSERT INTO users (id, name, email, password_hash, role, division, district, upazilla, phone, team_name)
-            VALUES (:id, :name, :email, :password_hash, :role, :division, :district, :upazilla, :phone, :team_name)
+            INSERT INTO users (id, name, email, password_hash, role, division, district, upazilla, phone, team_name, request_id, amieb_number, license_pdf_url, status)
+            VALUES (:id, :name, :email, :password_hash, :role, :division, :district, :upazilla, :phone, :team_name, :request_id, :amieb_number, :license_pdf_url, 'pending')
         ");
         $stmt->execute([
             ':id' => $id,
@@ -141,11 +225,15 @@ try {
             ':district' => $district,
             ':upazilla' => $upazilla,
             ':phone' => $phone,
-            ':team_name' => $team_name
+            ':team_name' => $team_name,
+            ':request_id' => $request_id,
+            ':amieb_number' => $amieb_number,
+            ':license_pdf_url' => $license_pdf_url
         ]);
 
         $newUser = [
             'id' => $id,
+            'request_id' => $request_id,
             'name' => $name,
             'email' => $email,
             'role' => $role,
@@ -153,7 +241,10 @@ try {
             'district' => $district,
             'upazilla' => $upazilla,
             'phone' => $phone,
-            'team_name' => $team_name
+            'team_name' => $team_name,
+            'amieb_number' => $amieb_number,
+            'license_pdf_url' => $license_pdf_url,
+            'status' => 'pending'
         ];
 
         // Sync user signup info directly to Supabase Cloud Database & Auth
@@ -212,15 +303,12 @@ try {
             error_log('Supabase signup sync notice: ' . $st->getMessage());
         }
 
-        Auth::login($newUser);
-
-        $redirect = ($role === 'crew') ? 'crew_dashboard.php' : 'index.php';
-
         echo json_encode([
             'success' => true,
-            'message' => 'Registration successful! Welcome to SorokSurokkha.',
-            'user' => $newUser,
-            'redirect' => $redirect
+            'pending' => true,
+            'request_id' => $request_id,
+            'message' => 'Application submitted successfully! Request ID #' . $request_id . ' is pending Central Admin approval.',
+            'user' => $newUser
         ]);
         exit;
     }

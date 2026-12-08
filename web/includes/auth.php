@@ -27,17 +27,24 @@ class Auth {
     }
 
     /**
-     * Get current user role: 'authority' | 'crew' | null
+     * Get current user role: 'admin' | 'authority' | 'crew' | null
      */
     public static function role(): ?string {
         return $_SESSION['user']['role'] ?? null;
     }
 
     /**
-     * Check if current user is an authority admin
+     * Check if current user is central admin
+     */
+    public static function isAdmin(): bool {
+        return self::role() === 'admin';
+    }
+
+    /**
+     * Check if current user is an authority engineer or central admin
      */
     public static function isAuthority(): bool {
-        return self::role() === 'authority';
+        return in_array(self::role(), ['authority', 'admin'], true);
     }
 
     /**
@@ -76,14 +83,20 @@ class Auth {
 
         $user = self::user();
 
-        if ($requiredRole !== null && $user['role'] !== $requiredRole) {
-            // Redirect to appropriate dashboard based on actual role
-            if ($user['role'] === 'crew') {
-                header("Location: crew_dashboard.php");
-                exit;
-            } else if ($user['role'] === 'authority') {
-                header("Location: index.php");
-                exit;
+        if ($requiredRole !== null) {
+            $roleAllowed = ($requiredRole === 'authority')
+                ? in_array($user['role'], ['authority', 'admin'], true)
+                : ($user['role'] === $requiredRole);
+
+            if (!$roleAllowed) {
+                // Redirect to appropriate dashboard based on actual role
+                if ($user['role'] === 'crew') {
+                    header("Location: crew_dashboard.php");
+                    exit;
+                } else if (in_array($user['role'], ['authority', 'admin'], true)) {
+                    header("Location: index.php");
+                    exit;
+                }
             }
         }
 
