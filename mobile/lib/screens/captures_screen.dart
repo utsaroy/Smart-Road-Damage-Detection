@@ -65,7 +65,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
     final loc = LocaleService.instance;
 
     return ListenableBuilder(
-      listenable: Listenable.merge([repo, loc]),
+      listenable: Listenable.merge([repo.capturesVersion, loc]),
       builder: (context, _) {
         final reports = _getFilteredReports(repo.savedCaptures);
 

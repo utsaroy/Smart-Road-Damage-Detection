@@ -50,6 +50,19 @@ class _HomeScreenState extends State<HomeScreen>
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
+  late final NetworkTileProvider _tileProvider = NetworkTileProvider();
+  final StreamController<void> _tileResetController =
+      StreamController<void>.broadcast();
+  Timer? _tileRetryTimer;
+  int _tileRetryAttempts = 0;
+
+  static const ColorFilter _darkMapColorFilter = ColorFilter.matrix(<double>[
+    -0.80, 0.0, 0.0, 0.0, 260.0,
+    0.0, -0.80, 0.0, 0.0, 260.0,
+    0.0, 0.0, -0.80, 0.0, 270.0,
+    0.0, 0.0, 0.0, 1.0, 0.0,
+  ]);
+
   @override
   void initState() {
     super.initState();
@@ -115,27 +128,28 @@ class _HomeScreenState extends State<HomeScreen>
       final stream = await LocationService.instance.getPermittedPositionStream();
       _positionSub = stream?.listen(
         (pos) {
-          if (mounted) {
-            final newLoc = LatLng(pos.latitude, pos.longitude);
-            final movedMeters = LocationService.instance.distanceBetween(
-              _userLocation.latitude,
-              _userLocation.longitude,
-              newLoc.latitude,
-              newLoc.longitude,
-            );
-            ReportRepository.instance.recordDistanceTraveled(movedMeters);
-            setState(() {
-              _userLocation = newLoc;
-            });
+          if (!mounted) return;
+          final newLoc = LatLng(pos.latitude, pos.longitude);
+          final movedMeters = LocationService.instance.distanceBetween(
+            _userLocation.latitude,
+            _userLocation.longitude,
+            newLoc.latitude,
+            newLoc.longitude,
+          );
+          final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+          _userLocation = newLoc;
+          ReportRepository.instance.recordDistanceTraveled(movedMeters);
+          if (isCurrentRoute) {
+            setState(() {});
             if (movedMeters > 8.0) {
               try {
                 _mapController.move(newLoc, _mapController.camera.zoom);
               } catch (_) {}
             }
-            CompassService.instance.updateFromGpsCourse(pos.heading, pos.speed);
-            _checkProximityHazards(newLoc, ReportRepository.instance);
-            SyncService.instance.onLocationChanged(newLoc);
           }
+          CompassService.instance.updateFromGpsCourse(pos.heading, pos.speed);
+          _checkProximityHazards(newLoc, ReportRepository.instance);
+          SyncService.instance.onLocationChanged(newLoc);
         },
         onError: (err) {
           debugPrint('HomeScreen position stream error: $err');
@@ -229,6 +243,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _tileRetryTimer?.cancel();
+    _tileResetController.close();
     _positionSub?.cancel();
     _compassSub?.cancel();
     CompassService.instance.stop();
@@ -236,6 +252,17 @@ class _HomeScreenState extends State<HomeScreen>
     _pulseController.dispose();
     _mapController.dispose();
     super.dispose();
+  }
+
+  void _scheduleTileRetry() {
+    if (!mounted || _tileRetryAttempts >= 4) return;
+    if (_tileRetryTimer?.isActive ?? false) return;
+    _tileRetryAttempts++;
+    _tileRetryTimer = Timer(Duration(seconds: _tileRetryAttempts * 2), () {
+      if (mounted && !_tileResetController.isClosed) {
+        _tileResetController.add(null);
+      }
+    });
   }
 
   void _openFullScreenMap({
@@ -281,8 +308,11 @@ class _HomeScreenState extends State<HomeScreen>
       listenable: Listenable.merge([repo, LocaleService.instance]),
       builder: (context, _) {
         final effectiveLocation = _userLocation;
-        final nearbyHazards = repo.getNearbyHazards(effectiveLocation);
         final mapHazards = repo.getMapHazardItems(effectiveLocation);
+        final nearbyHazards = repo.getNearbyHazards(
+          effectiveLocation,
+          items: mapHazards,
+        );
         final userCaptureCount = repo.savedCaptures.length;
 
         final displayedHazards = nearbyHazards.where((h) {
@@ -314,6 +344,10 @@ class _HomeScreenState extends State<HomeScreen>
             backgroundColor: Colors.white,
             onRefresh: () async {
               HapticFeedback.lightImpact();
+              _tileRetryAttempts = 0;
+              if (!_tileResetController.isClosed) {
+                _tileResetController.add(null);
+              }
               await SyncService.instance.syncNow(userLocation: _userLocation);
             },
             child: CustomScrollView(
@@ -474,6 +508,7 @@ class _HomeScreenState extends State<HomeScreen>
                             effectiveLocation,
                             headingDegrees: hasCompass ? _currentCompassHeading : null,
                             forwardOnly: hasCompass,
+                            items: mapHazards,
                           );
                           if (activeAlerts.isEmpty) return <Widget>[];
                           final headAlert = activeAlerts.first;
@@ -792,6 +827,7 @@ class _HomeScreenState extends State<HomeScreen>
       displayCenter,
       headingDegrees: hasCompass ? _currentCompassHeading : null,
       forwardOnly: hasCompass,
+      items: mapHazards,
     );
     final hasHazardInRadius = inRadiusHazards.isNotEmpty;
     final alertColor = hasHazardInRadius
@@ -836,63 +872,48 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                   children: [
                     TileLayer(
+                      key: const ValueKey('home_tile_layer'),
                       urlTemplate:
                           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'amar_path_road_hazard_detection',
                       maxZoom: 19,
+                      tileProvider: _tileProvider,
+                      evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
+                      reset: _tileResetController.stream,
+                      errorTileCallback: (_, _, _) => _scheduleTileRetry(),
                       tileBuilder: (context, tileWidget, tile) {
                         return ColorFiltered(
-                          colorFilter: const ColorFilter.matrix(<double>[
-                            -0.80,
-                            0.0,
-                            0.0,
-                            0.0,
-                            260.0,
-                            0.0,
-                            -0.80,
-                            0.0,
-                            0.0,
-                            260.0,
-                            0.0,
-                            0.0,
-                            -0.80,
-                            0.0,
-                            270.0,
-                            0.0,
-                            0.0,
-                            0.0,
-                            1.0,
-                            0.0,
-                          ]),
+                          colorFilter: _darkMapColorFilter,
                           child: tileWidget,
                         );
                       },
                     ),
-                    if (repo.radarActive)
-                      CircleLayer(
-                        circles: [
-                          // Outer glowing radar pulse boundary
-                          CircleMarker(
-                            point: displayCenter,
-                            radius: repo.alertRadius * 1.02,
-                            useRadiusInMeter: true,
-                            color: Colors.transparent,
-                            borderColor: alertColor.withValues(alpha: 0.35),
-                            borderStrokeWidth: 1.2,
-                          ),
-                          // Primary radar radius boundary
-                          CircleMarker(
-                            point: displayCenter,
-                            radius: repo.alertRadius,
-                            useRadiusInMeter: true,
-                            color: alertColor.withValues(
-                              alpha: hasHazardInRadius ? 0.20 : 0.14,
-                            ),
-                            borderColor: alertColor.withValues(alpha: 0.90),
-                            borderStrokeWidth: hasHazardInRadius ? 3.0 : 2.4,
-                          ),
-                        ],
-                      ),
+                    CircleLayer<Object>(
+                      circles: repo.radarActive
+                          ? <CircleMarker<Object>>[
+                              // Outer glowing radar pulse boundary
+                              CircleMarker(
+                                point: displayCenter,
+                                radius: repo.alertRadius * 1.02,
+                                useRadiusInMeter: true,
+                                color: Colors.transparent,
+                                borderColor: alertColor.withValues(alpha: 0.35),
+                                borderStrokeWidth: 1.2,
+                              ),
+                              // Primary radar radius boundary
+                              CircleMarker(
+                                point: displayCenter,
+                                radius: repo.alertRadius,
+                                useRadiusInMeter: true,
+                                color: alertColor.withValues(
+                                  alpha: hasHazardInRadius ? 0.20 : 0.14,
+                                ),
+                                borderColor: alertColor.withValues(alpha: 0.90),
+                                borderStrokeWidth: hasHazardInRadius ? 3.0 : 2.4,
+                              ),
+                            ]
+                          : const <CircleMarker<Object>>[],
+                    ),
                     MarkerLayer(
                       markers: [
                         // Current User Marker (Rotates with phone compass direction)

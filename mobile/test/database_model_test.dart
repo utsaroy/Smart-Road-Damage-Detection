@@ -436,5 +436,26 @@ void main() {
       expect(repo.alerts, isEmpty);
       expect(repo.stats.kmCovered, 0.0);
     });
+
+    test('ReportRepository radar toggle bumps alertSettingsVersion without rebuilding captures', () {
+      final repo = ReportRepository.instance;
+      final beforeCaptures = repo.capturesVersion.value;
+      final beforeSettings = repo.alertSettingsVersion.value;
+      final initialRadar = repo.radarActive;
+
+      repo.toggleRadarActive(!initialRadar);
+      expect(repo.radarActive, !initialRadar);
+      expect(repo.alertSettingsVersion.value, beforeSettings + 1);
+      expect(repo.capturesVersion.value, beforeCaptures);
+
+      // Repeated call with same value should be a no-op
+      repo.toggleRadarActive(!initialRadar);
+      expect(repo.alertSettingsVersion.value, beforeSettings + 1);
+
+      repo.toggleRadarActive(initialRadar);
+      expect(repo.radarActive, initialRadar);
+      expect(repo.alertSettingsVersion.value, beforeSettings + 2);
+      expect(repo.capturesVersion.value, beforeCaptures);
+    });
   });
 }

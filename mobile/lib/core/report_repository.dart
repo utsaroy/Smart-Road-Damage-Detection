@@ -44,6 +44,11 @@ class ReportRepository extends ChangeNotifier {
   double _kmCovered = 0.0;
   Timer? _kmDebounce;
 
+  /// Granular notifiers allowing screens (like Profile) to rebuild only the
+  /// relevant section when either hazard captures or radar/alert settings change.
+  final ValueNotifier<int> capturesVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> alertSettingsVersion = ValueNotifier<int>(0);
+
   // Getters
   List<DamageReport> get reports => List.unmodifiable(_reports);
 
@@ -131,10 +136,11 @@ class ReportRepository extends ChangeNotifier {
     double? headingDegrees,
     double coneHalfAngleDeg = 65.0,
     bool forwardOnly = false,
+    List<MapHazardItem>? items,
   }) {
     if (!_radarActive) return [];
 
-    final all = getMapHazardItems(userLocation);
+    final all = items ?? getMapHazardItems(userLocation);
     final inRadius = all.where((item) {
       // Clean roads or non-hazards must never trigger alerts
       if (isNoDamageType(item.damageType)) return false;
@@ -436,8 +442,11 @@ class ReportRepository extends ChangeNotifier {
 
   /// Returns hazards & detections near user location within alert radius,
   /// with user's real captures always prioritized at the top.
-  List<MapHazardItem> getNearbyHazards(LatLng userLocation) {
-    final all = getMapHazardItems(userLocation);
+  List<MapHazardItem> getNearbyHazards(
+    LatLng userLocation, {
+    List<MapHazardItem>? items,
+  }) {
+    final all = items ?? getMapHazardItems(userLocation);
     final filtered = all.where((item) {
       if (item.isUserCapture) return true;
       final matchesRadius = item.distanceMeters <= _alertRadius;
@@ -532,6 +541,7 @@ class ReportRepository extends ChangeNotifier {
 
       _recalculateStats();
       _isInitialized = true;
+      alertSettingsVersion.value++;
       notifyListeners();
     } catch (e) {
       debugPrint('[ReportRepository] Error initializing from database: $e');
@@ -563,6 +573,7 @@ class ReportRepository extends ChangeNotifier {
       alertsTriggered: _alerts.length,
       kmCovered: double.parse(_kmCovered.toStringAsFixed(2)),
     );
+    capturesVersion.value++;
   }
 
   /// Accumulates realistic road movement deltas (filtering GPS jitter & teleport jumps)
@@ -586,7 +597,10 @@ class ReportRepository extends ChangeNotifier {
   Timer? _radiusDebounce;
 
   void setAlertRadius(double radius, {bool persistImmediately = false}) {
-    _alertRadius = radius.clamp(10.0, 500.0);
+    final clamped = radius.clamp(10.0, 500.0);
+    if (_alertRadius == clamped && !persistImmediately) return;
+    _alertRadius = clamped;
+    alertSettingsVersion.value++;
     notifyListeners();
 
     _radiusDebounce?.cancel();
@@ -600,32 +614,42 @@ class ReportRepository extends ChangeNotifier {
   }
 
   void toggleRadarActive(bool val) {
+    if (_radarActive == val) return;
     _radarActive = val;
+    alertSettingsVersion.value++;
     notifyListeners();
     DatabaseService.instance.saveSetting('radarActive', val.toString());
   }
 
   void toggleSoundAlerts(bool val) {
+    if (_soundAlertsEnabled == val) return;
     _soundAlertsEnabled = val;
+    alertSettingsVersion.value++;
     notifyListeners();
     DatabaseService.instance.saveSetting('soundAlertsEnabled', val.toString());
   }
 
   void toggleVibration(bool val) {
+    if (_vibrationEnabled == val) return;
     _vibrationEnabled = val;
+    alertSettingsVersion.value++;
     notifyListeners();
     DatabaseService.instance.saveSetting('vibrationEnabled', val.toString());
   }
 
   void togglePushNotifications(bool val) {
+    if (_pushNotificationsEnabled == val) return;
     _pushNotificationsEnabled = val;
+    alertSettingsVersion.value++;
     notifyListeners();
     DatabaseService.instance
         .saveSetting('pushNotificationsEnabled', val.toString());
   }
 
   void toggleCriticalOnly(bool val) {
+    if (_criticalOnlyAlerts == val) return;
     _criticalOnlyAlerts = val;
+    alertSettingsVersion.value++;
     notifyListeners();
     DatabaseService.instance.saveSetting('criticalOnlyAlerts', val.toString());
   }

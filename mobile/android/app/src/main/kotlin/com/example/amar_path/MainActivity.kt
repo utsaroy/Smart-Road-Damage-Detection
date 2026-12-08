@@ -19,11 +19,13 @@ import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.example.amar_path/alert"
     private val NOTIFICATION_PERMISSION_REQUEST_CODE = 9001
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private val alertExecutor = Executors.newSingleThreadExecutor()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -67,20 +69,26 @@ class MainActivity : FlutterActivity() {
                     val showNotification = call.argument<Boolean>("notification") ?: true
                     val sound = call.argument<Boolean>("sound") ?: true
                     val vibrate = call.argument<Boolean>("vibrate") ?: true
+                    val hasPermission = isNotificationPermissionGranted()
+                    val appCtx = applicationContext
 
-                    if (vibrate) {
-                        triggerHapticVibration()
-                    }
-
-                    if (sound && (!showNotification || !isNotificationPermissionGranted())) {
-                        playAlertTone()
-                    }
-
-                    if (showNotification && isNotificationPermissionGranted()) {
-                        showSystemNotification(title, message, hazardId, sound)
-                    }
-
+                    // Acknowledge immediately so the Android main thread never waits on
+                    // audio/vibrator/notification Binder IPC during driving alerts.
                     result.success(true)
+
+                    if (!alertExecutor.isShutdown) {
+                        alertExecutor.execute {
+                            if (vibrate) {
+                                triggerHapticVibration(appCtx)
+                            }
+                            if (sound && (!showNotification || !hasPermission)) {
+                                playAlertTone(appCtx)
+                            }
+                            if (showNotification && hasPermission) {
+                                showSystemNotification(appCtx, title, message, hazardId, sound)
+                            }
+                        }
+                    }
                 }
                 else -> {
                     result.notImplemented()
@@ -121,20 +129,21 @@ class MainActivity : FlutterActivity() {
             pendingPermissionResult?.success(false)
         } catch (_: Exception) {}
         pendingPermissionResult = null
+        alertExecutor.shutdown()
         super.onDestroy()
     }
 
-    private fun triggerHapticVibration() {
+    private fun triggerHapticVibration(context: Context) {
         try {
             val pattern = longArrayOf(0, 350, 150, 450)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 vibratorManager?.defaultVibrator?.vibrate(
                     VibrationEffect.createWaveform(pattern, -1)
                 )
             } else {
                 @Suppress("DEPRECATION")
-                val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     vibrator?.vibrate(VibrationEffect.createWaveform(pattern, -1))
                 } else {
@@ -145,14 +154,15 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
     }
 
-    private fun playAlertTone() {
+    private fun playAlertTone(context: Context) {
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            RingtoneManager.getRingtone(applicationContext, uri)?.play()
+            RingtoneManager.getRingtone(context, uri)?.play()
         } catch (_: Exception) {}
     }
 
     private fun showSystemNotification(
+        context: Context,
         title: String,
         message: String,
         hazardId: String? = null,
@@ -160,7 +170,7 @@ class MainActivity : FlutterActivity() {
     ) {
         try {
             val channelId = if (playSound) "road_hazard_alerts_v2_sound" else "road_hazard_alerts_v2_silent"
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
@@ -192,18 +202,18 @@ class MainActivity : FlutterActivity() {
                 (System.currentTimeMillis() % 100000).toInt()
             }
 
-            val launchIntent = (packageManager.getLaunchIntentForPackage(packageName)
-                ?: Intent(this, MainActivity::class.java)).apply {
+            val launchIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+                ?: Intent(context, MainActivity::class.java)).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val contentIntent = PendingIntent.getActivity(
-                this,
+                context,
                 notificationId,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val builder = NotificationCompat.Builder(this, channelId)
+            val builder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(title)
                 .setContentText(message)

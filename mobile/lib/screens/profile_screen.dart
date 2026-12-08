@@ -49,10 +49,8 @@ class ProfileScreen extends StatelessWidget {
     final repo = ReportRepository.instance;
 
     return ListenableBuilder(
-      listenable: Listenable.merge([repo, LocaleService.instance]),
+      listenable: LocaleService.instance,
       builder: (context, _) {
-        final stats = repo.stats;
-
         return Scaffold(
           backgroundColor: AppTheme.background,
           body: CustomScrollView(
@@ -196,85 +194,92 @@ class ProfileScreen extends StatelessWidget {
                       _buildProfileCard(context),
                       const SizedBox(height: 22),
 
-                      // 1. Activity Overview Section
-                      SectionHeader(
-                        title: LocaleService.instance.isBangla
-                            ? 'অ্যাক্টিভিটি বিবরণী'
-                            : 'Activity Overview',
-                        icon: Icons.insights_rounded,
-                        iconColor: AppTheme.accentAmber,
-                      ),
-                      const SizedBox(height: 12),
-                      _buildActivityMetricsTile(stats),
-                      const SizedBox(height: 24),
-
-                      // 2. Damage Analytics Section
-                      SectionHeader(
-                        title: LocaleService.instance.isBangla
-                            ? 'ক্ষতি বিশ্লেষণ'
-                            : 'Damage Analytics',
-                        icon: Icons.analytics_rounded,
-                        iconColor: AppTheme.accentOrange,
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Damage Type Pie Chart
-                      _buildDamageDistributionChart(repo),
-                      const SizedBox(height: 16),
-
-                      // Severity Breakdown Progress Bars
-                      _buildSeverityBreakdownBars(repo),
-                      const SizedBox(height: 16),
-
-                      // Local Upazilla Road Health Card
-                      _buildUpazillaHealthCard(),
-                      const SizedBox(height: 24),
-
-                      // 3. Recent Activity Section
-                      SectionHeader(
-                        title: LocaleService.instance.isBangla
-                            ? 'সাম্প্রতিক কার্যক্রম'
-                            : 'Recent Activity',
-                        icon: Icons.history_rounded,
-                        iconColor: AppTheme.aiLavender,
-                      ),
-                      const SizedBox(height: 12),
-                      if (repo.savedCaptures.isEmpty)
-                        _buildEmptyActivityCard()
-                      else
-                        ...repo.savedCaptures
-                            .take(4)
-                            .map(
-                              (report) => Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: _buildProfileReportCard(report, context),
-                              ),
-                            ),
-                      const SizedBox(height: 24),
-
-                      // Language Settings Section
+                      // 1. Activity Overview + 2. Damage Analytics (rebuild only on capture changes)
                       ListenableBuilder(
-                        listenable: LocaleService.instance,
+                        listenable: repo.capturesVersion,
                         builder: (context, _) {
+                          final stats = repo.stats;
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               SectionHeader(
-                                title: LocaleService.instance.t(
-                                  'language_setting',
-                                ),
-                                icon: Icons.language_rounded,
-                                iconColor: AppTheme.jellyPurpleColor,
+                                title: LocaleService.instance.isBangla
+                                    ? 'অ্যাক্টিভিটি বিবরণী'
+                                    : 'Activity Overview',
+                                icon: Icons.insights_rounded,
+                                iconColor: AppTheme.accentAmber,
                               ),
                               const SizedBox(height: 12),
-                              _buildLanguageSection(context),
-                              const SizedBox(height: 20),
+                              _buildActivityMetricsTile(stats),
+                              const SizedBox(height: 24),
+
+                              SectionHeader(
+                                title: LocaleService.instance.isBangla
+                                    ? 'ক্ষতি বিশ্লেষণ'
+                                    : 'Damage Analytics',
+                                icon: Icons.analytics_rounded,
+                                iconColor: AppTheme.accentOrange,
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Damage Type Pie Chart
+                              _buildDamageDistributionChart(repo),
+                              const SizedBox(height: 16),
+
+                              // Severity Breakdown Progress Bars
+                              _buildSeverityBreakdownBars(repo),
+                              const SizedBox(height: 16),
                             ],
                           );
                         },
                       ),
 
-                      // 4. Settings & Options Section
+                      // Local Upazilla Road Health Card (memoized per region)
+                      const _UpazillaHealthCard(),
+                      const SizedBox(height: 24),
+
+                      // 3. Recent Activity Section
+                      ListenableBuilder(
+                        listenable: repo.capturesVersion,
+                        builder: (context, _) {
+                          final recent = repo.savedCaptures.take(4).toList();
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SectionHeader(
+                                title: LocaleService.instance.isBangla
+                                    ? 'সাম্প্রতিক কার্যক্রম'
+                                    : 'Recent Activity',
+                                icon: Icons.history_rounded,
+                                iconColor: AppTheme.aiLavender,
+                              ),
+                              const SizedBox(height: 12),
+                              if (recent.isEmpty)
+                                _buildEmptyActivityCard()
+                              else
+                                ...recent.map(
+                                  (report) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: _buildProfileReportCard(report, context),
+                                  ),
+                                ),
+                              const SizedBox(height: 24),
+                            ],
+                          );
+                        },
+                      ),
+
+                      // Language Settings Section
+                      SectionHeader(
+                        title: LocaleService.instance.t('language_setting'),
+                        icon: Icons.language_rounded,
+                        iconColor: AppTheme.jellyPurpleColor,
+                      ),
+                      const SizedBox(height: 12),
+                      _buildLanguageSection(context),
+                      const SizedBox(height: 20),
+
+                      // 4. Settings & Options Section (isolated so toggles never rebuild charts)
                       SectionHeader(
                         title: LocaleService.instance.isBangla
                             ? 'বিপদ ও সতর্কতা সেটিংস'
@@ -283,7 +288,11 @@ class ProfileScreen extends StatelessWidget {
                         iconColor: AppTheme.accentAmber,
                       ),
                       const SizedBox(height: 12),
-                      _buildAlertSettingsSection(repo, context),
+                      ListenableBuilder(
+                        listenable: repo.alertSettingsVersion,
+                        builder: (context, _) =>
+                            _buildAlertSettingsSection(repo, context),
+                      ),
                       const SizedBox(height: 20),
 
                       SectionHeader(
@@ -526,7 +535,7 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildActivityStatItem({
+  static Widget _buildActivityStatItem({
     required String title,
     required String value,
     required IconData icon,
@@ -651,7 +660,8 @@ class ProfileScreen extends StatelessWidget {
                 flex: 5,
                 child: SizedBox(
                   height: 160,
-                  child: PieChart(
+                  child: RepaintBoundary(
+                    child: PieChart(
                     PieChartData(
                       sectionsSpace: 3,
                       centerSpaceRadius: 28,
@@ -672,6 +682,7 @@ class ProfileScreen extends StatelessWidget {
                         );
                       }).toList(),
                     ),
+                  ),
                   ),
                 ),
               ),
@@ -827,186 +838,6 @@ class ProfileScreen extends StatelessWidget {
           }),
         ],
       ),
-    );
-  }
-
-  /// Local Upazilla Road Health Card sourced from Supabase `view_upazilla_hazard_density`
-  Widget _buildUpazillaHealthCard() {
-    final loc = LocaleService.instance;
-    final currentLatLng = LocationService.instance.lastKnownLocation;
-    final region = GeoTagger.resolve(
-      currentLatLng.latitude,
-      currentLatLng.longitude,
-    );
-
-    return FutureBuilder<UpazillaDensityStats?>(
-      future: SyncService.instance.fetchUpazillaRoadHealth(
-        upazilla: region.upazilla,
-        district: region.district,
-      ),
-      builder: (context, snapshot) {
-        final stats = snapshot.data;
-        final areaTitle = stats != null
-            ? (loc.isBangla
-                ? '${stats.upazillaBn}, ${stats.districtBn}'
-                : '${stats.upazillaEn}, ${stats.districtEn}')
-            : '${region.upazilla}, ${region.district}';
-
-        final totalHazards = stats?.totalHazards ?? 0;
-        final resolvedHazards = stats?.resolvedHazards ?? 0;
-        final densityPerKm = stats?.hazardDensityPerKm ?? 0.0;
-        final resolvedRate = totalHazards > 0
-            ? (resolvedHazards / totalHazards).clamp(0.0, 1.0)
-            : 0.0;
-
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: AppTheme.borderMedium, width: 1.2),
-            boxShadow: AppTheme.cardShadow,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppTheme.accentCyan.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.add_road_rounded,
-                      size: 18,
-                      color: AppTheme.obsidianBlack,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          loc.isBangla
-                              ? 'স্থানীয় সড়কের অবস্থা'
-                              : 'Local Upazilla Road Health',
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          areaTitle,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppTheme.textSecondary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (stats != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.chipBackground,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppTheme.borderLight),
-                      ),
-                      child: Text(
-                        loc.isBangla
-                            ? '${loc.toBengaliDigits(densityPerKm.toStringAsFixed(2))}/কিমি'
-                            : '${densityPerKm.toStringAsFixed(2)}/km',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (stats == null)
-                Text(
-                  loc.isBangla
-                      ? 'লাইভ উপজেলা সড়ক পরিসংখ্যান দেখতে অনলাইনে সিঙ্ক করুন।'
-                      : 'Connect & sync with cloud to view live municipal density stats for your Upazilla.',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.textMuted,
-                    height: 1.35,
-                  ),
-                )
-              else ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildActivityStatItem(
-                        title: loc.isBangla ? 'মোট ঝুঁকি' : 'Total Hazards',
-                        value: loc.toBengaliDigits(stats.totalHazards),
-                        icon: Icons.warning_amber_rounded,
-                        color: AppTheme.accentOrange,
-                      ),
-                    ),
-                    Container(width: 1, height: 34, color: AppTheme.borderLight),
-                    Expanded(
-                      child: _buildActivityStatItem(
-                        title: loc.isBangla ? 'অপেক্ষমাণ' : 'Pending',
-                        value: loc.toBengaliDigits(stats.pendingRepairs),
-                        icon: Icons.build_circle_outlined,
-                        color: AppTheme.severityHigh,
-                      ),
-                    ),
-                    Container(width: 1, height: 34, color: AppTheme.borderLight),
-                    Expanded(
-                      child: _buildActivityStatItem(
-                        title: loc.isBangla ? 'সমাধানকৃত' : 'Resolved',
-                        value: loc.toBengaliDigits(stats.resolvedHazards),
-                        icon: Icons.verified_rounded,
-                        color: AppTheme.severityLow,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: resolvedRate,
-                    backgroundColor: AppTheme.chipBackground,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      AppTheme.severityLow,
-                    ),
-                    minHeight: 5,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  loc.isBangla
-                      ? 'মেরামত সম্পন্ন: ${loc.toBengaliDigits((resolvedRate * 100).round())}% • মোট সড়ক নেটওয়ার্ক ${loc.toBengaliDigits(stats.roadNetworkKm.toStringAsFixed(0))} কিমি'
-                      : 'Repair completion: ${(resolvedRate * 100).round()}% • Road network ${stats.roadNetworkKm.toStringAsFixed(0)} km',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: AppTheme.textMuted,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
     );
   }
 
@@ -2212,6 +2043,206 @@ class ProfileScreen extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Memoized Local Upazilla Road Health Card so toggling Alert Settings
+/// never triggers redundant Supabase network requests or chart rebuilds.
+class _UpazillaHealthCard extends StatefulWidget {
+  const _UpazillaHealthCard();
+
+  @override
+  State<_UpazillaHealthCard> createState() => _UpazillaHealthCardState();
+}
+
+class _UpazillaHealthCardState extends State<_UpazillaHealthCard> {
+  late final GeoRegionInfo _region;
+  late Future<UpazillaDensityStats?> _healthFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    final currentLatLng = LocationService.instance.lastKnownLocation;
+    _region = GeoTagger.resolve(
+      currentLatLng.latitude,
+      currentLatLng.longitude,
+    );
+    _healthFuture = SyncService.instance.fetchUpazillaRoadHealth(
+      upazilla: _region.upazilla,
+      district: _region.district,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = LocaleService.instance;
+
+    return FutureBuilder<UpazillaDensityStats?>(
+      future: _healthFuture,
+      builder: (context, snapshot) {
+        final stats = snapshot.data;
+        final areaTitle = stats != null
+            ? (loc.isBangla
+                ? '${stats.upazillaBn}, ${stats.districtBn}'
+                : '${stats.upazillaEn}, ${stats.districtEn}')
+            : '${_region.upazilla}, ${_region.district}';
+
+        final totalHazards = stats?.totalHazards ?? 0;
+        final resolvedHazards = stats?.resolvedHazards ?? 0;
+        final densityPerKm = stats?.hazardDensityPerKm ?? 0.0;
+        final resolvedRate = totalHazards > 0
+            ? (resolvedHazards / totalHazards).clamp(0.0, 1.0)
+            : 0.0;
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: AppTheme.borderMedium, width: 1.2),
+            boxShadow: AppTheme.cardShadow,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentCyan.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.add_road_rounded,
+                      size: 18,
+                      color: AppTheme.obsidianBlack,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          loc.isBangla
+                              ? 'স্থানীয় সড়কের অবস্থা'
+                              : 'Local Upazilla Road Health',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          areaTitle,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (stats != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.chipBackground,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppTheme.borderLight),
+                      ),
+                      child: Text(
+                        loc.isBangla
+                            ? '${loc.toBengaliDigits(densityPerKm.toStringAsFixed(2))}/কিমি'
+                            : '${densityPerKm.toStringAsFixed(2)}/km',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (stats == null)
+                Text(
+                  loc.isBangla
+                      ? 'লাইভ উপজেলা সড়ক পরিসংখ্যান দেখতে অনলাইনে সিঙ্ক করুন।'
+                      : 'Connect & sync with cloud to view live municipal density stats for your Upazilla.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.textMuted,
+                    height: 1.35,
+                  ),
+                )
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: ProfileScreen._buildActivityStatItem(
+                        title: loc.isBangla ? 'মোট ঝুঁকি' : 'Total Hazards',
+                        value: loc.toBengaliDigits(stats.totalHazards),
+                        icon: Icons.warning_amber_rounded,
+                        color: AppTheme.accentOrange,
+                      ),
+                    ),
+                    Container(width: 1, height: 34, color: AppTheme.borderLight),
+                    Expanded(
+                      child: ProfileScreen._buildActivityStatItem(
+                        title: loc.isBangla ? 'অপেক্ষমাণ' : 'Pending',
+                        value: loc.toBengaliDigits(stats.pendingRepairs),
+                        icon: Icons.build_circle_outlined,
+                        color: AppTheme.severityHigh,
+                      ),
+                    ),
+                    Container(width: 1, height: 34, color: AppTheme.borderLight),
+                    Expanded(
+                      child: ProfileScreen._buildActivityStatItem(
+                        title: loc.isBangla ? 'সমাধানকৃত' : 'Resolved',
+                        value: loc.toBengaliDigits(stats.resolvedHazards),
+                        icon: Icons.verified_rounded,
+                        color: AppTheme.severityLow,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: resolvedRate,
+                    backgroundColor: AppTheme.chipBackground,
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      AppTheme.severityLow,
+                    ),
+                    minHeight: 5,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  loc.isBangla
+                      ? 'মেরামত সম্পন্ন: ${loc.toBengaliDigits((resolvedRate * 100).round())}% • মোট সড়ক নেটওয়ার্ক ${loc.toBengaliDigits(stats.roadNetworkKm.toStringAsFixed(0))} কিমি'
+                      : 'Repair completion: ${(resolvedRate * 100).round()}% • Road network ${stats.roadNetworkKm.toStringAsFixed(0)} km',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppTheme.textMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }

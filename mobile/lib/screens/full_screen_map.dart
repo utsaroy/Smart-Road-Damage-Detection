@@ -55,6 +55,18 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
   String _searchQuery = '';
   bool _showSearchBar = false;
   final TextEditingController _searchController = TextEditingController();
+  late final NetworkTileProvider _tileProvider = NetworkTileProvider();
+  final StreamController<void> _tileResetController =
+      StreamController<void>.broadcast();
+  Timer? _tileRetryTimer;
+  int _tileRetryAttempts = 0;
+
+  static const ColorFilter _darkMapColorFilter = ColorFilter.matrix(<double>[
+    -0.80, 0.0, 0.0, 0.0, 260.0,
+    0.0, -0.80, 0.0, 0.0, 260.0,
+    0.0, 0.0, -0.80, 0.0, 270.0,
+    0.0, 0.0, 0.0, 1.0, 0.0,
+  ]);
 
   @override
   void initState() {
@@ -126,12 +138,25 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
 
   @override
   void dispose() {
+    _tileRetryTimer?.cancel();
+    _tileResetController.close();
     _positionSub?.cancel();
     _compassSub?.cancel();
     _searchController.dispose();
     _pulseController.dispose();
     _mapController.dispose();
     super.dispose();
+  }
+
+  void _scheduleTileRetry() {
+    if (!mounted || _tileRetryAttempts >= 4) return;
+    if (_tileRetryTimer?.isActive ?? false) return;
+    _tileRetryAttempts++;
+    _tileRetryTimer = Timer(Duration(seconds: _tileRetryAttempts * 2), () {
+      if (mounted && !_tileResetController.isClosed) {
+        _tileResetController.add(null);
+      }
+    });
   }
 
   String _getHeadingCardinal(double deg) =>
@@ -162,6 +187,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
   }
 
   void _cycleMapStyle() {
+    _tileRetryAttempts = 0;
     setState(() {
       if (_mapStyle == 'streets') {
         _mapStyle = 'dark';
@@ -370,6 +396,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
           _userLocation,
           headingDegrees: hasCompass ? _currentCompassHeading : null,
           forwardOnly: hasCompass,
+          items: allItems,
         );
         final hasHazardInRadius = hazardsInRadius.isNotEmpty;
         final closestHazard = hasHazardInRadius ? hazardsInRadius.first : null;
@@ -409,43 +436,43 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                 children: [
                   // Map Tiles
                   TileLayer(
-                    key: ValueKey('tile_layer_$_mapStyle'),
+                    key: const ValueKey('full_map_tile_layer'),
                     urlTemplate: _getTileUrl(),
                     userAgentPackageName: 'amar_path_road_hazard_detection',
                     maxZoom: 19,
+                    tileProvider: _tileProvider,
+                    evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
+                    reset: _tileResetController.stream,
+                    errorTileCallback: (_, _, _) => _scheduleTileRetry(),
                     tileBuilder: _mapStyle == 'dark'
                         ? (context, tileWidget, tile) {
                             return ColorFiltered(
-                              colorFilter: const ColorFilter.matrix(<double>[
-                                -0.80, 0.0, 0.0, 0.0, 260.0,
-                                0.0, -0.80, 0.0, 0.0, 260.0,
-                                0.0, 0.0, -0.80, 0.0, 270.0,
-                                0.0, 0.0, 0.0, 1.0, 0.0,
-                              ]),
+                              colorFilter: _darkMapColorFilter,
                               child: tileWidget,
                             );
                           }
                         : null,
                   ),
 
-                  // Radar Radius Circle Layer
-                  if (repo.radarActive)
-                    CircleLayer(
-                      circles: [
-                        CircleMarker(
-                          point: _userLocation,
-                          radius: repo.alertRadius,
-                          useRadiusInMeter: true,
-                          color: hasHazardInRadius
-                              ? alertSeverityColor.withValues(alpha: 0.10)
-                              : AppTheme.accentAmber.withValues(alpha: 0.08),
-                          borderColor: hasHazardInRadius
-                              ? alertSeverityColor.withValues(alpha: 0.75)
-                              : AppTheme.accentAmber.withValues(alpha: 0.65),
-                          borderStrokeWidth: hasHazardInRadius ? 2.5 : 2.0,
-                        ),
-                      ],
-                    ),
+                  // Radar Radius Circle Layer (keep in tree so toggling radar never remounts layers)
+                  CircleLayer<Object>(
+                    circles: repo.radarActive
+                        ? <CircleMarker<Object>>[
+                            CircleMarker(
+                              point: _userLocation,
+                              radius: repo.alertRadius,
+                              useRadiusInMeter: true,
+                              color: hasHazardInRadius
+                                  ? alertSeverityColor.withValues(alpha: 0.10)
+                                  : AppTheme.accentAmber.withValues(alpha: 0.08),
+                              borderColor: hasHazardInRadius
+                                  ? alertSeverityColor.withValues(alpha: 0.75)
+                                  : AppTheme.accentAmber.withValues(alpha: 0.65),
+                              borderStrokeWidth: hasHazardInRadius ? 2.5 : 2.0,
+                            ),
+                          ]
+                        : const <CircleMarker<Object>>[],
+                  ),
 
                   // Markers Layer
                   MarkerLayer(

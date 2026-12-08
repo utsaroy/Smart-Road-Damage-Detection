@@ -90,7 +90,13 @@ class _MainShellState extends State<MainShell> {
     return Scaffold(
       extendBody: true,
       backgroundColor: AppTheme.background,
-      body: IndexedStack(index: _currentIndex, children: _screens),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+          TickerMode(enabled: _currentIndex == 0, child: _screens[0]),
+          TickerMode(enabled: _currentIndex == 1, child: _screens[1]),
+        ],
+      ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.only(bottom: 8),
