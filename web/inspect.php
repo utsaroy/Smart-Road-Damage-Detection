@@ -530,6 +530,17 @@ $reportId = trim($_GET['id'] ?? '');
             if (idInput) idInput.value = opt?.dataset?.crewId || '';
         }
 
+        function goBackToPreviousPage() {
+            const ref = document.referrer;
+            if (ref && ref.startsWith(window.location.origin) && ref !== window.location.href) {
+                window.location.href = ref;
+            } else if (window.history.length > 1) {
+                window.history.back();
+            } else {
+                window.location.href = 'index.php';
+            }
+        }
+
         async function submitInspectForm(e) {
             e.preventDefault();
             const isBn = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn');
@@ -538,7 +549,7 @@ $reportId = trim($_GET['id'] ?? '');
             const res = await resp.json();
             if (res.success) {
                 showInspectToast(isBn ? '✓ পদক্ষেপ সফলভাবে সংরক্ষিত হয়েছে' : '✓ Action saved successfully');
-                loadInspectionReport();
+                setTimeout(goBackToPreviousPage, 900);
             } else {
                 alert(res.error || (isBn ? 'পদক্ষেপ সংরক্ষণ করা যায়নি' : 'Failed to save action'));
             }
@@ -573,7 +584,7 @@ $reportId = trim($_GET['id'] ?? '');
                 showInspectToast(action === 'false_detection'
                     ? (isBn ? 'ভুল শনাক্তকরণ হিসেবে চিহ্নিত হয়েছে' : 'Marked as False Detection')
                     : (isBn ? '✓ পরিদর্শন নোট সংরক্ষিত হয়েছে' : '✓ Inspection notes saved'));
-                loadInspectionReport();
+                setTimeout(goBackToPreviousPage, 900);
             } else {
                 alert(res.error || (isBn ? 'পদক্ষেপ ব্যর্থ হয়েছে' : 'Action failed'));
             }

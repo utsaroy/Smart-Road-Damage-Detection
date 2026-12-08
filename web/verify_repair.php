@@ -293,6 +293,17 @@ $reportId = trim($_GET['id'] ?? '');
             }
         }
 
+        function goBackToPreviousPage() {
+            const ref = document.referrer;
+            if (ref && ref.startsWith(window.location.origin) && ref !== window.location.href) {
+                window.location.href = ref;
+            } else if (window.history.length > 1) {
+                window.history.back();
+            } else {
+                window.location.href = 'index.php';
+            }
+        }
+
         async function submitVerificationAction(action) {
             const isBn = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn');
             const notes = document.getElementById('vr-notes')?.value?.trim() || '';
@@ -313,7 +324,7 @@ $reportId = trim($_GET['id'] ?? '');
                 showVrToast(action === 'certify_repair'
                     ? (isBn ? '✅ মেরামত প্রত্যয়িত ও নিষ্পত্তি হয়েছে' : '✅ Repair certified & closed')
                     : (isBn ? '⚠️ পুনরায় মেরামতের অনুরোধ ও দলকে জানানো হয়েছে' : '⚠️ Rework requested & crew notified'));
-                loadVerifyReport();
+                setTimeout(goBackToPreviousPage, 900);
             } else {
                 alert(res.error || (isBn ? 'পদক্ষেপ ব্যর্থ হয়েছে' : 'Action failed'));
             }
