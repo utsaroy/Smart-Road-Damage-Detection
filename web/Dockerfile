@@ -11,7 +11,7 @@ WORKDIR /var/www/html
 COPY . /var/www/html/
 
 # Ensure SQLite data and upload directories exist and are writable by Apache
-RUN mkdir -p /var/www/html/data /var/www/html/uploads/potholes \
+RUN mkdir -p /var/www/html/data /var/www/html/uploads/potholes /var/www/html/uploads/licenses /var/www/html/uploads/avatars \
     && chown -R www-data:www-data /var/www/html/data /var/www/html/uploads \
     && chmod -R 775 /var/www/html/data /var/www/html/uploads
 
