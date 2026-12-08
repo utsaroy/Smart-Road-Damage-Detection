@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
 import 'models.dart';
+import 'report_repository.dart';
 
 /// Recommendation outcome from evaluating hybrid visual & spatial similarity
 enum MatchRecommendation {
@@ -138,7 +139,7 @@ class HazardMatcher {
     return (1.0 - (dist / 64.0)).clamp(0.0, 1.0);
   }
 
-  /// Asynchronously generates a visual hash for a damage report file.
+  /// Asynchronously generates a visual hash on a background isolate.
   Future<String?> generateHashForReport(DamageReport report) async {
     if (report.imagePath == null) return null;
     final file = File(report.imagePath!);
@@ -150,11 +151,64 @@ class HazardMatcher {
           ? report.detections.first.rect
           : report.boundingBox;
 
-      return computeDHash(bytes, boundingBox: primaryBox);
+      return await compute(
+        _computeDHashWorker,
+        _DHashParams(
+          bytes: bytes,
+          left: primaryBox?.left,
+          top: primaryBox?.top,
+          width: primaryBox?.width,
+          height: primaryBox?.height,
+        ),
+      );
     } catch (e) {
       debugPrint('[HazardMatcher] generateHashForReport failed: $e');
       return null;
     }
+  }
+
+  static Set<String> _categoriesFor(
+    String damageType,
+    List<DetectedHazard> detections,
+  ) {
+    final normalized = damageType.trim().toLowerCase();
+    final categories = <String>{};
+
+    void addLabel(String raw) {
+      final s = raw.trim().toLowerCase();
+      if (s.isEmpty) return;
+      if (s.contains('pothole') || s.contains('d40')) {
+        categories.add('pothole');
+      } else if (s.contains('crack')) {
+        categories.add('crack');
+      } else if (!s.contains('multiple')) {
+        categories.add(s);
+      }
+    }
+
+    if (normalized.contains('multiple') && detections.isNotEmpty) {
+      for (final d in detections) {
+        addLabel(d.label);
+      }
+    }
+    addLabel(damageType);
+    return categories;
+  }
+
+  /// Checks whether two defects share at least one compatible hazard category.
+  static bool areHazardTypesCompatible(
+    DamageReport newReport,
+    MapHazardItem existing,
+  ) {
+    final type1 = newReport.damageType.trim().toLowerCase();
+    final type2 = existing.damageType.trim().toLowerCase();
+    if (type1 == type2) return true;
+
+    final cats1 = _categoriesFor(newReport.damageType, newReport.detections);
+    final existDets =
+        existing.sourceReport?.detections ?? const <DetectedHazard>[];
+    final cats2 = _categoriesFor(existing.damageType, existDets);
+    return cats1.intersection(cats2).isNotEmpty;
   }
 
   /// Evaluates the multi-factor Hybrid Similarity Index (HSI) between a newly captured
@@ -163,18 +217,19 @@ class HazardMatcher {
     DamageReport newReport,
     MapHazardItem existing,
   ) {
-    final distanceMeters = existing.distanceMeters;
+    final distanceMeters = (existing.distanceMeters <= 0 &&
+            (newReport.latitude != existing.latitude ||
+                newReport.longitude != existing.longitude))
+        ? ReportRepository.distanceBetween(
+            newReport.latitude,
+            newReport.longitude,
+            existing.latitude,
+            existing.longitude,
+          )
+        : existing.distanceMeters;
 
     // 0. Class Type Compatibility Gate
-    final type1 = newReport.damageType.toLowerCase();
-    final type2 = existing.damageType.toLowerCase();
-    final isCrack1 = type1.contains('crack');
-    final isCrack2 = type2.contains('crack');
-    final isPothole1 = type1.contains('pothole') || type1.contains('d40');
-    final isPothole2 = type2.contains('pothole') || type2.contains('d40');
-
-    bool compatible = (type1 == type2) || (isCrack1 && isCrack2) || (isPothole1 && isPothole2);
-    if (!compatible) {
+    if (!areHazardTypesCompatible(newReport, existing)) {
       return HazardMatchResult(
         similarityScore: 0.0,
         recommendation: MatchRecommendation.distinct,
@@ -183,7 +238,8 @@ class HazardMatcher {
         visualMatch: 0.0,
         geometryMatch: 0.0,
         depthMatch: 0.0,
-        explanation: 'Incompatible hazard defect types ($type1 vs $type2)',
+        explanation:
+            'Incompatible hazard defect types (${newReport.damageType} vs ${existing.damageType})',
       );
     }
 
@@ -199,7 +255,11 @@ class HazardMatcher {
     // 2. Visual Perceptual Hash Similarity
     final String? newHash = newReport.visualHash;
     final String? existHash = existing.visualHash ?? existing.sourceReport?.visualHash;
-    final bool hasVisualHash = (newHash != null && existHash != null);
+    final bool hasVisualHash =
+        newHash != null &&
+        existHash != null &&
+        newHash.length == 16 &&
+        existHash.length == 16;
     final double visScore = visualSimilarity(newHash, existHash);
 
     // 3. Geometric Bounding Box Aspect Ratio & Area Similarity
@@ -281,4 +341,31 @@ class HazardMatcher {
       explanation: explanation,
     );
   }
+}
+
+class _DHashParams {
+  final Uint8List bytes;
+  final double? left;
+  final double? top;
+  final double? width;
+  final double? height;
+
+  const _DHashParams({
+    required this.bytes,
+    this.left,
+    this.top,
+    this.width,
+    this.height,
+  });
+}
+
+String? _computeDHashWorker(_DHashParams params) {
+  Rect? box;
+  if (params.left != null &&
+      params.top != null &&
+      params.width != null &&
+      params.height != null) {
+    box = Rect.fromLTWH(params.left!, params.top!, params.width!, params.height!);
+  }
+  return HazardMatcher.computeDHash(params.bytes, boundingBox: box);
 }

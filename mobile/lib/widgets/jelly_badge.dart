@@ -73,7 +73,16 @@ class JellyBadge extends StatelessWidget {
   /// Factory constructor based on damage type string
   factory JellyBadge.fromDamageType(String type, {double size = 46, double iconSize = 22, double rotation = 0}) {
     final lower = type.toLowerCase();
-    if (lower.contains('pothole')) {
+    if (lower.contains('multiple')) {
+      return JellyBadge(
+        icon: Icons.warning_amber_rounded,
+        gradient: AppTheme.jellyPink,
+        glowColor: const Color(0xFFE11D48),
+        size: size,
+        iconSize: iconSize,
+        rotationDegrees: rotation,
+      );
+    } else if (lower.contains('pothole')) {
       return JellyBadge.pothole(size: size, iconSize: iconSize, rotation: rotation);
     } else if (lower.contains('longitudinal')) {
       return JellyBadge.longitudinalCrack(size: size, iconSize: iconSize, rotation: rotation);

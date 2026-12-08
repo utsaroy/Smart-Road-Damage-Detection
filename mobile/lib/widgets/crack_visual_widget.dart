@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../core/models.dart';
+import '../core/locale_service.dart';
 import 'report_image.dart';
 
 /// Renders either the real captured image file or a procedural asphalt canvas
@@ -15,6 +16,7 @@ class CrackVisualWidget extends StatefulWidget {
   final double? width;
   final bool showBoundingBox;
   final bool isThumbnail;
+  final bool showTopBadges;
   final BoxFit initialFit;
   final List<String>? galleryPhotos;
   final int initialGalleryIndex;
@@ -26,6 +28,7 @@ class CrackVisualWidget extends StatefulWidget {
     this.width,
     this.showBoundingBox = true,
     this.isThumbnail = false,
+    this.showTopBadges = true,
     this.initialFit = BoxFit.contain,
     this.galleryPhotos,
     this.initialGalleryIndex = 0,
@@ -39,6 +42,8 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
   int? _imageWidth;
   int? _imageHeight;
   late BoxFit _currentFit;
+  ImageStream? _dimStream;
+  ImageStreamListener? _dimListener;
 
   @override
   void initState() {
@@ -51,13 +56,29 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
   void didUpdateWidget(covariant CrackVisualWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.report.imagePath != widget.report.imagePath) {
+      _detachDimListener();
       _imageWidth = null;
       _imageHeight = null;
       _resolveImageDimensions();
     }
   }
 
+  void _detachDimListener() {
+    if (_dimStream != null && _dimListener != null) {
+      _dimStream!.removeListener(_dimListener!);
+    }
+    _dimStream = null;
+    _dimListener = null;
+  }
+
+  @override
+  void dispose() {
+    _detachDimListener();
+    super.dispose();
+  }
+
   void _resolveImageDimensions() {
+    _detachDimListener();
     if (widget.report.imageWidth != null && widget.report.imageHeight != null) {
       _imageWidth = widget.report.imageWidth;
       _imageHeight = widget.report.imageHeight;
@@ -87,13 +108,15 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
             _imageHeight = info.image.height;
           });
         }
-        stream.removeListener(listener);
+        _detachDimListener();
       },
       onError: (dynamic error, StackTrace? stack) {
-        stream.removeListener(listener);
+        _detachDimListener();
       },
     );
 
+    _dimStream = stream;
+    _dimListener = listener;
     stream.addListener(listener);
   }
 
@@ -177,7 +200,7 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
               _buildExactBoundingBoxOverlay(damageColor, severityColor),
 
             // 3. Top badge
-            if (!widget.isThumbnail)
+            if (!widget.isThumbnail && widget.showTopBadges)
               Positioned(
                 top: 10,
                 left: 10,
@@ -206,7 +229,11 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        'DETECTED: ${widget.report.damageType.toUpperCase()}',
+                        LocaleService.instance.isBangla
+                            ? LocaleService.instance.translateDamageType(
+                                widget.report.damageType,
+                              )
+                            : 'DETECTED: ${widget.report.damageType.toUpperCase()}',
                         style: TextStyle(
                           color: damageColor,
                           fontSize: 10,
@@ -251,13 +278,19 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
                                     ? Icons.fullscreen_exit
                                     : Icons.fullscreen,
                                 size: 13,
-                                color: AppTheme.textSecondary,
+                                color: Colors.white70,
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                _currentFit == BoxFit.contain ? 'Fit' : 'Fill',
+                                LocaleService.instance.isBangla
+                                    ? (_currentFit == BoxFit.contain
+                                        ? 'ফিট'
+                                        : 'পূর্ণ')
+                                    : (_currentFit == BoxFit.contain
+                                        ? 'Fit'
+                                        : 'Fill'),
                                 style: const TextStyle(
-                                  color: AppTheme.textSecondary,
+                                  color: Colors.white70,
                                   fontSize: 10,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -310,8 +343,12 @@ class _CrackVisualWidgetState extends State<CrackVisualWidget> {
                   ),
                   child: Text(
                     widget.report.confidenceScore > 0
-                        ? '${(widget.report.confidenceScore * 100).toInt()}% Conf.'
-                        : 'Clear Surface',
+                        ? (LocaleService.instance.isBangla
+                            ? '${LocaleService.instance.toBengaliDigits((widget.report.confidenceScore * 100).toInt())}% নিশ্চয়তা'
+                            : '${(widget.report.confidenceScore * 100).toInt()}% Conf.')
+                        : (LocaleService.instance.isBangla
+                            ? 'ঝুঁকিমুক্ত'
+                            : 'Clear Surface'),
                     style: TextStyle(
                       color: widget.report.confidenceScore > 0
                           ? AppTheme.accentAmber
@@ -547,8 +584,9 @@ class _FullScreenDamageViewerState extends State<_FullScreenDamageViewer> {
             onPageChanged: (idx) => setState(() => _currentIndex = idx),
             itemBuilder: (context, index) {
               final photoPath = photos[index];
-              final showBoxesOnPage =
-                  index == 0 && (widget.showBoundingBox || photos.length > 1);
+              final isOrig =
+                  report.imagePath != null && photoPath == report.imagePath;
+              final showBoxesOnPage = isOrig && widget.showBoundingBox;
 
               return Center(
                 child: InteractiveViewer(
@@ -725,7 +763,18 @@ class _ProceduralCrackPainter extends CustomPainter {
     final cx = size.width / 2;
     final cy = size.height / 2;
 
-    switch (damageType.toLowerCase()) {
+    final lowerDamage = damageType.toLowerCase();
+    final mappedType = lowerDamage.contains('pothole')
+        ? 'pothole'
+        : (lowerDamage.contains('alligator') || lowerDamage.contains('multiple'))
+            ? 'alligator crack'
+            : lowerDamage.contains('longitudinal')
+                ? 'longitudinal crack'
+                : lowerDamage.contains('transverse')
+                    ? 'transverse crack'
+                    : lowerDamage;
+
+    switch (mappedType) {
       case 'pothole':
         final potholeRect = Rect.fromCenter(
           center: Offset(cx, cy),

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -44,12 +43,12 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
   late final Animation<double> _pulseAnimation;
 
   LatLng _userLocation = LocationService.instance.lastKnownLocation;
+  LatLng? _focusLocation;
   StreamSubscription<Position>? _positionSub;
   StreamSubscription<double>? _compassSub;
   double _currentCompassHeading = CompassService.instance.currentHeading;
 
   MapHazardItem? _selectedItem;
-  final bool _showRadiusRing = true;
   String _mapStyle = 'streets'; // 'streets', 'dark', 'satellite'
   double _currentZoom = 15.5;
   String _statusFilter = 'All'; // 'All', 'Active', 'Under Repair', 'Verified Fixed'
@@ -68,7 +67,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
     }
 
     if (widget.initialFocusLocation != null) {
-      _userLocation = widget.initialFocusLocation!;
+      _focusLocation = widget.initialFocusLocation;
       _currentZoom = 16.5;
     }
 
@@ -97,25 +96,31 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
 
   Future<void> _initLiveLocation() async {
     try {
-      if (widget.initialFocusLocation == null) {
-        final loc = await LocationService.instance.getCurrentLocation();
-        if (mounted) {
-          setState(() => _userLocation = loc);
+      final loc = await LocationService.instance.getCurrentLocation();
+      if (mounted) {
+        setState(() => _userLocation = loc);
+        if (_focusLocation == null) {
           try {
             _mapController.move(loc, 15.5);
           } catch (_) {}
         }
       }
 
-      _positionSub =
-          LocationService.instance.getPositionStream()?.listen((pos) {
-        if (mounted) {
-          setState(() {
-            _userLocation = LatLng(pos.latitude, pos.longitude);
-          });
-          CompassService.instance.updateFromGpsCourse(pos.heading, pos.speed);
-        }
-      });
+      final stream = await LocationService.instance.getPermittedPositionStream();
+      _positionSub = stream?.listen(
+        (pos) {
+          if (mounted) {
+            setState(() {
+              _userLocation = LatLng(pos.latitude, pos.longitude);
+            });
+            CompassService.instance.updateFromGpsCourse(pos.heading, pos.speed);
+          }
+        },
+        onError: (err) {
+          debugPrint('FullScreenMapScreen position stream error: $err');
+        },
+        cancelOnError: false,
+      );
     } catch (_) {}
   }
 
@@ -134,16 +139,25 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
 
   Future<void> _recenterGps() async {
     HapticFeedback.selectionClick();
+    final locSvc = LocaleService.instance;
     try {
       final loc = await LocationService.instance.getCurrentLocation();
-      if (mounted) {
-        setState(() => _userLocation = loc);
-        _mapController.move(loc, 16.0);
-        _showToast('Centered on your GPS location');
-      }
+      if (!mounted) return;
+      setState(() => _userLocation = loc);
+      _mapController.move(loc, 16.0);
+      _showToast(
+        locSvc.isBangla
+            ? 'আপনার জিপিএস অবস্থানে কেন্দ্রিত হয়েছে'
+            : 'Centered on your GPS location',
+      );
     } catch (_) {
+      if (!mounted) return;
       _mapController.move(_userLocation, 16.0);
-      _showToast('Centered on last known location');
+      _showToast(
+        locSvc.isBangla
+            ? 'সর্বশেষ জানা অবস্থানে কেন্দ্রিত হয়েছে'
+            : 'Centered on last known location',
+      );
     }
   }
 
@@ -158,12 +172,15 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
       }
     });
     HapticFeedback.selectionClick();
+    final locSvc = LocaleService.instance;
     _showToast(
       _mapStyle == 'streets'
-          ? 'Streets Map (Light Theme)'
+          ? (locSvc.isBangla ? 'স্ট্রিটস ম্যাপ' : 'Streets Map (Light Theme)')
           : (_mapStyle == 'dark'
-              ? 'Dark Radar Map'
-              : 'Satellite (ESRI World Imagery)'),
+              ? (locSvc.isBangla ? 'ডার্ক রাডার ম্যাপ' : 'Dark Radar Map')
+              : (locSvc.isBangla
+                  ? 'স্যাটেলাইট ম্যাপ'
+                  : 'Satellite (ESRI World Imagery)')),
     );
   }
 
@@ -379,7 +396,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                     flags: InteractiveFlag.all,
                   ),
                   onPositionChanged: (camera, hasGesture) {
-                    if ((camera.zoom - _currentZoom).abs() >= 0.35 && mounted) {
+                    if ((camera.zoom - _currentZoom).abs() >= 0.1 && mounted) {
                       setState(() => _currentZoom = camera.zoom);
                     }
                   },
@@ -412,7 +429,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                   ),
 
                   // Radar Radius Circle Layer
-                  if (_showRadiusRing)
+                  if (repo.radarActive)
                     CircleLayer(
                       circles: [
                         CircleMarker(
@@ -794,21 +811,21 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
                 ),
               ),
 
-              // Selected Detection Detail Card at the Bottom (Live reactive item lookup)
+              // Selected Detection Detail Card at the Bottom (only when visible under current filters)
               if (_selectedItem != null) ...[
                 () {
-                  final liveSelectedItem = allItems.firstWhere(
+                  final match = visibleItems.where(
                     (it) =>
                         it.id == _selectedItem!.id ||
                         it.id == _selectedItem!.id.replaceFirst('HZD-', '') ||
                         'HZD-${it.id}' == _selectedItem!.id,
-                    orElse: () => _selectedItem!,
                   );
+                  if (match.isEmpty) return const SizedBox.shrink();
                   return Positioned(
                     left: 16,
                     right: 16,
                     bottom: 24,
-                    child: _buildSelectedItemCard(liveSelectedItem),
+                    child: _buildSelectedItemCard(match.first),
                   );
                 }(),
               ],
@@ -841,25 +858,28 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
     required String tooltip,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onTap();
-      },
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: AppTheme.borderLight,
-            width: 1.2,
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onTap();
+        },
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: AppTheme.borderLight,
+              width: 1.2,
+            ),
+            boxShadow: AppTheme.cardShadow,
           ),
-          boxShadow: AppTheme.cardShadow,
-        ),
-        child: Center(
-          child: Icon(icon, size: 20, color: color),
+          child: Center(
+            child: Icon(icon, size: 20, color: color),
+          ),
         ),
       ),
     );
@@ -1052,10 +1072,7 @@ class _FullScreenMapScreenState extends State<FullScreenMapScreen>
       item.longitude,
     );
 
-    final hasPhoto = item.imagePath != null &&
-        item.imagePath!.isNotEmpty &&
-        (item.imagePath!.startsWith('http') ||
-            File(item.imagePath!).existsSync());
+    final hasPhoto = item.imagePath != null && item.imagePath!.isNotEmpty;
 
     return Container(
       padding: const EdgeInsets.all(16),

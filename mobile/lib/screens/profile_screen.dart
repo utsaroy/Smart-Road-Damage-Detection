@@ -1,8 +1,8 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fl_chart/fl_chart.dart';
+
+import 'hazard_detail_screen.dart';
 
 import '../core/theme.dart';
 import '../core/models.dart';
@@ -98,32 +98,38 @@ class ProfileScreen extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 14),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    LocaleService.instance.isBangla
-                                        ? 'প্রোফাইল'
-                                        : 'Profile',
-                                    style: TextStyle(
-                                      fontSize: 30,
-                                      fontWeight: FontWeight.w900,
-                                      color: AppTheme.textPrimary,
-                                      letterSpacing: -0.7,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      LocaleService.instance.isBangla
+                                          ? 'প্রোফাইল'
+                                          : 'Profile',
+                                      style: const TextStyle(
+                                        fontSize: 30,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppTheme.textPrimary,
+                                        letterSpacing: -0.7,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    LocaleService.instance.isBangla
-                                        ? 'অ্যাক্টিভিটি ও সিস্টেম সেটিংস'
-                                        : 'Activity & System Settings',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: AppTheme.textSecondary,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      LocaleService.instance.isBangla
+                                          ? 'অ্যাক্টিভিটি ও সিস্টেম সেটিংস'
+                                          : 'Activity & System Settings',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ],
                           ),
@@ -131,18 +137,27 @@ class ProfileScreen extends StatelessWidget {
                         const SizedBox(width: 8),
                         // Share profile button
                         GestureDetector(
-                          onTap: () {
+                          onTap: () async {
                             HapticFeedback.lightImpact();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  LocaleService.instance.isBangla
-                                      ? 'প্রোফাইল লিঙ্ক ক্লিপবোর্ডে কপি করা হয়েছে'
-                                      : 'Profile link copied to clipboard',
+                            final auth = AuthService.instance;
+                            final stats = ReportRepository.instance.stats;
+                            final summary =
+                                'Sorok Surokkha Citizen Profile: ${auth.displayName} '
+                                '(${auth.displayRole}) | Captures: ${stats.totalCaptures} | '
+                                'Hazards Found: ${stats.detectedDamages}';
+                            await Clipboard.setData(ClipboardData(text: summary));
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    LocaleService.instance.isBangla
+                                        ? 'প্রোফাইল তথ্য ক্লিপবোর্ডে কপি করা হয়েছে'
+                                        : 'Profile summary copied to clipboard',
+                                  ),
+                                  behavior: SnackBarBehavior.floating,
                                 ),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
+                              );
+                            }
                           },
                           child: Container(
                             width: 44,
@@ -273,13 +288,13 @@ class ProfileScreen extends StatelessWidget {
 
                       SectionHeader(
                         title: LocaleService.instance.isBangla
-                            ? 'ক্যাপচার ও মডেল অপশন'
-                            : 'Capture & Model Options',
-                        icon: Icons.camera_alt_outlined,
+                            ? 'অন-ডিভাইস এআই মডেল'
+                            : 'On-Device AI Pipeline',
+                        icon: Icons.memory_rounded,
                         iconColor: AppTheme.accentOrange,
                       ),
                       const SizedBox(height: 12),
-                      _buildCaptureSettingsSection(repo, context),
+                      _buildCaptureSettingsSection(context),
                       const SizedBox(height: 20),
 
                       SectionHeader(
@@ -389,7 +404,13 @@ class ProfileScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            role,
+                            LocaleService.instance.isBangla
+                                ? (role.toLowerCase() == 'citizen'
+                                    ? 'নাগরিক'
+                                    : (role.toLowerCase() == 'admin'
+                                        ? 'অ্যাডমিন'
+                                        : role))
+                                : role,
                             style: const TextStyle(
                               color: AppTheme.accentCyan,
                               fontSize: 10,
@@ -517,16 +538,25 @@ class ProfileScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            value,
-            style: const TextStyle(
-              color: AppTheme.textPrimary,
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  value,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 2),
           Text(
@@ -698,8 +728,15 @@ class ProfileScreen extends StatelessWidget {
       'Low': 0,
     };
     for (final r in repo.savedCaptures) {
-      if (counts.containsKey(r.severity)) {
-        counts[r.severity] = counts[r.severity]! + 1;
+      final key = switch (r.severity.trim().toLowerCase()) {
+        'critical' => 'Critical',
+        'high' => 'High',
+        'medium' => 'Medium',
+        'low' => 'Low',
+        _ => null,
+      };
+      if (key != null) {
+        counts[key] = counts[key]! + 1;
       }
     }
     final total = counts.values.fold<int>(0, (a, b) => a + b);
@@ -1015,10 +1052,7 @@ class ProfileScreen extends StatelessWidget {
   Widget _buildProfileReportCard(DamageReport report, BuildContext context) {
     final severityColor = AppTheme.getSeverityColor(report.severity);
     final hasPhoto =
-        report.imagePath != null &&
-        report.imagePath!.isNotEmpty &&
-        (report.imagePath!.startsWith('http') ||
-            File(report.imagePath!).existsSync());
+        report.imagePath != null && report.imagePath!.isNotEmpty;
     final timeStr = _formatTimeAgo(report.timestamp, LocaleService.instance);
 
     final isGpsOrUnavailable =
@@ -1029,7 +1063,15 @@ class ProfileScreen extends StatelessWidget {
     final showStatusBadge = report.status.toLowerCase() != 'detected';
 
     return GestureDetector(
-      onTap: () => _showReportDetailDialog(report, context),
+      onTap: () {
+        HapticFeedback.lightImpact();
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => HazardDetailScreen(report: report),
+          ),
+        );
+      },
       behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1206,121 +1248,6 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  void _showReportDetailDialog(DamageReport report, BuildContext context) {
-    final severityColor = AppTheme.getSeverityColor(report.severity);
-    final hasImage =
-        report.imagePath != null &&
-        report.imagePath!.isNotEmpty &&
-        (report.imagePath!.startsWith('http') ||
-            File(report.imagePath!).existsSync());
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.borderMedium,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (hasImage) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: ReportImage(
-                    imagePath: report.imagePath,
-                    width: double.infinity,
-                    height: 180,
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      LocaleService.instance.translateDamageType(
-                        report.damageType,
-                      ),
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: severityColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: severityColor.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Text(
-                      LocaleService.instance.translateSeverity(report.severity),
-                      style: TextStyle(
-                        color: severityColor,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                report.address,
-                style: const TextStyle(
-                  color: AppTheme.textSecondary,
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.obsidianBlack,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(
-                    LocaleService.instance.isBangla ? 'বন্ধ করুন' : 'Close',
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   /// Language Preference Setting
   Widget _buildLanguageSection(BuildContext context) {
     final locale = LocaleService.instance;
@@ -1389,9 +1316,11 @@ class ProfileScreen extends StatelessWidget {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
-                      locale.isBangla
-                          ? 'ভাষা পরিবর্তন করা হয়েছে: বাংলা'
-                          : 'Language switched to English',
+                      locale.t(
+                        locale.isBangla
+                            ? 'language_switched_bn'
+                            : 'language_switched_en',
+                      ),
                     ),
                     duration: const Duration(milliseconds: 1400),
                     behavior: SnackBarBehavior.floating,
@@ -1601,8 +1530,8 @@ class ProfileScreen extends StatelessWidget {
               ? 'পুশ নোটিফিকেশন'
               : 'Push Notifications',
           subtitle: LocaleService.instance.isBangla
-              ? 'ঝুঁকির কাছে দিয়ে গাড়ি চালানোর সময় ব্যাকগ্রাউন্ড সতর্কতা পান'
-              : 'Receive background alerts when driving near hazards',
+              ? 'অ্যাপ খোলা অবস্থায় গাড়ি চালানোর সময় ঝুঁকির সতর্কতা পান'
+              : 'Receive alerts when driving near hazards while app is active',
           value: repo.pushNotificationsEnabled,
           onChanged: (val) async {
             if (val) {
@@ -1717,10 +1646,7 @@ class ProfileScreen extends StatelessWidget {
   }
 
   /// Capture & Model Options
-  Widget _buildCaptureSettingsSection(
-    ReportRepository repo,
-    BuildContext context,
-  ) {
+  Widget _buildCaptureSettingsSection(BuildContext context) {
     return Column(children: [_buildModelManagementCard(context)]);
   }
 
@@ -1728,157 +1654,168 @@ class ProfileScreen extends StatelessWidget {
   Widget _buildModelManagementCard(BuildContext context) {
     final loc = LocaleService.instance;
     final detector = TFLiteDetector.instance;
-    final info = detector.currentModelInfo;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.borderLight, width: 1.3),
-        boxShadow: AppTheme.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+    return ListenableBuilder(
+      listenable: detector,
+      builder: (context, _) {
+        final info = detector.currentModelInfo;
+        final isReady = detector.isLoaded;
+        final statusColor = isReady ? AppTheme.severityLow : AppTheme.accentAmber;
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.borderLight, width: 1.3),
+            boxShadow: AppTheme.cardShadow,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppTheme.aiLavender.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.memory_rounded,
-                  size: 22,
-                  color: AppTheme.obsidianBlack,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${info.name} (YOLOv8 On-Device)',
-                      style: const TextStyle(
-                        color: AppTheme.textPrimary,
-                        fontSize: 14,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: AppTheme.aiLavender.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.memory_rounded,
+                      size: 22,
+                      color: AppTheme.obsidianBlack,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          loc.isBangla
+                              ? '${info.name} (YOLOv8 অন-ডিভাইস)'
+                              : '${info.name} (YOLOv8 On-Device)',
+                          style: const TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          loc.isBangla
+                              ? 'অন-ডিভাইস YOLO (${loc.toBengaliDigits(info.fileSizeStr)}) + Depth Anything V2'
+                              : 'On-Device YOLO (${info.fileSizeStr}) + Depth Anything V2',
+                          style: const TextStyle(
+                            color: AppTheme.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: statusColor.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Text(
+                      isReady
+                          ? (loc.isBangla ? 'সক্রিয়' : 'Active')
+                          : (loc.isBangla ? 'প্রস্তুত' : 'Standby'),
+                      style: TextStyle(
+                        color: statusColor,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      info.isCustom
-                          ? (loc.isBangla
-                              ? 'কাস্টম মডেল (${info.fileSizeStr}) + Depth Anything V2'
-                              : 'Custom Model (${info.fileSizeStr}) + Depth Anything V2')
-                          : (loc.isBangla
-                              ? 'অন-ডিভাইস এআই মডেল + Depth Anything V2'
-                              : 'On-Device YOLO (${info.fileSizeStr}) + Depth Anything V2'),
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // Architectural Specs Grid
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.background,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.borderLight, width: 1),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildSpecItem(
+                            label: loc.isBangla ? 'রেজোলিউশন' : 'Resolution',
+                            value: loc.isBangla
+                                ? '${loc.toBengaliDigits(info.inputWidth)} × ${loc.toBengaliDigits(info.inputHeight)} পিক্সেল'
+                                : '${info.resolutionStr} px',
+                            icon: Icons.aspect_ratio_rounded,
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          height: 28,
+                          color: AppTheme.borderMedium,
+                        ),
+                        Expanded(
+                          child: _buildSpecItem(
+                            label: loc.isBangla ? 'লেআউট' : 'Layout',
+                            value: info.tensorLayoutStr,
+                            icon: Icons.layers_rounded,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 16, color: AppTheme.borderLight),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildSpecItem(
+                            label: loc.isBangla ? 'টেনসর' : 'Tensors',
+                            value: loc.toBengaliDigits(info.outputShapeStr),
+                            icon: Icons.grid_view_rounded,
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          height: 28,
+                          color: AppTheme.borderMedium,
+                        ),
+                        Expanded(
+                          child: _buildSpecItem(
+                            label: loc.isBangla ? 'শ্রেণি' : 'Classes',
+                            value: loc.isBangla
+                                ? '${loc.toBengaliDigits(info.numClasses)}টি ক্ষতির ধরন'
+                                : '${info.numClasses} damage ${info.numClasses == 1 ? 'type' : 'types'}',
+                            icon: Icons.category_rounded,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.severityLow.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: AppTheme.severityLow.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Text(
-                  loc.isBangla ? 'সক্রিয়' : 'Active',
-                  style: const TextStyle(
-                    color: AppTheme.severityLow,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-
-          // Architectural Specs Grid
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppTheme.background,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppTheme.borderLight, width: 1),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildSpecItem(
-                        label: loc.isBangla ? 'রেজোলিউশন' : 'Resolution',
-                        value: loc.isBangla
-                            ? '${loc.toBengaliDigits(info.inputWidth)} × ${loc.toBengaliDigits(info.inputHeight)} পিক্সেল'
-                            : '${info.resolutionStr} px',
-                        icon: Icons.aspect_ratio_rounded,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 28,
-                      color: AppTheme.borderMedium,
-                    ),
-                    Expanded(
-                      child: _buildSpecItem(
-                        label: loc.isBangla ? 'লেআউট' : 'Layout',
-                        value: info.tensorLayoutStr,
-                        icon: Icons.layers_rounded,
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 16, color: AppTheme.borderLight),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildSpecItem(
-                        label: loc.isBangla ? 'টেনসর' : 'Tensors',
-                        value: loc.toBengaliDigits(info.outputShapeStr),
-                        icon: Icons.grid_view_rounded,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 28,
-                      color: AppTheme.borderMedium,
-                    ),
-                    Expanded(
-                      child: _buildSpecItem(
-                        label: loc.isBangla ? 'শ্রেণি' : 'Classes',
-                        value: loc.isBangla
-                            ? '${loc.toBengaliDigits(info.numClasses)}টি ক্ষতির ধরন'
-                            : '${info.numClasses} damage ${info.numClasses == 1 ? 'type' : 'types'}',
-                        icon: Icons.category_rounded,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1978,8 +1915,8 @@ class ProfileScreen extends StatelessWidget {
                               content: Text(
                                 sync.lastError != null
                                     ? (LocaleService.instance.isBangla
-                                          ? 'সিঙ্ক ব্যর্থ: '
-                                          : 'Sync failed: ')
+                                          ? 'সিঙ্ক ব্যর্থ: ${sync.lastError}'
+                                          : 'Sync failed: ${sync.lastError}')
                                     : (LocaleService.instance.isBangla
                                           ? 'ক্লাউড সিঙ্ক সম্পন্ন হয়েছে!'
                                           : 'Cloud sync complete!'),
@@ -2013,6 +1950,27 @@ class ProfileScreen extends StatelessWidget {
           subtitle: LocaleService.instance.isBangla
               ? 'ভার্সন ১.০.০+১ • রিয়েল-টাইম এআই ঝুঁকি সনাক্তকরণ'
               : 'v1.0.0+1 • Real-time AI Hazard Detection',
+          onTap: () {
+            HapticFeedback.lightImpact();
+            final isBn = LocaleService.instance.isBangla;
+            showAboutDialog(
+              context: context,
+              applicationName: isBn ? 'সড়ক সুরক্ষা' : 'Sorok Surokkha',
+              applicationVersion: '1.0.0+1',
+              applicationIcon: const Icon(
+                Icons.shield_outlined,
+                color: AppTheme.obsidianBlack,
+                size: 36,
+              ),
+              children: [
+                Text(
+                  isBn
+                      ? 'অন-ডিভাইস YOLOv8 ও Depth Anything V2 এআই এবং জিপিএস-ভিত্তিক রিয়েল-টাইম সড়কের গর্ত ও ফাটল সনাক্তকরণ এবং স্থানীয় কর্তৃপক্ষের সাথে মেরামত সমন্বয় ব্যবস্থা।'
+                      : 'On-device YOLOv8 + Depth Anything V2 AI road hazard detection, duplicate visual-spatial matching, and coordinated repair tracking.',
+                ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 16),
 

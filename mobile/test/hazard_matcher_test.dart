@@ -167,6 +167,72 @@ void main() {
       expect(lowMatch.recommendation, MatchRecommendation.distinct);
       expect(lowMatch.similarityScore, lessThan(0.48));
     });
+
+    test('Multiple Hazards matches constituent pothole class and falls back to Haversine distance when distanceMeters is zero', () {
+      final baseTime = DateTime.now();
+      final existing = DamageReport(
+        id: 'exist-multi',
+        damageType: 'Potholes',
+        severity: 'High',
+        latitude: 23.8103,
+        longitude: 90.4125,
+        address: 'Mirpur Road',
+        timestamp: baseTime.subtract(const Duration(minutes: 30)),
+        status: 'pending',
+        confidenceScore: 0.90,
+        reportedBy: 'Community',
+        estimatedDepthCm: 6.5,
+      );
+
+      final existingItem = MapHazardItem(
+        id: existing.id,
+        title: 'Potholes Detected',
+        damageType: existing.damageType,
+        severity: existing.severity,
+        latitude: existing.latitude,
+        longitude: existing.longitude,
+        address: existing.address,
+        timestamp: existing.timestamp,
+        confidence: 0.90,
+        distanceMeters: 0.0, // Trigger internal Haversine computation
+        sourceReport: existing,
+      );
+
+      final multiNew = DamageReport(
+        id: 'new-multi',
+        damageType: 'Multiple Hazards',
+        severity: 'Critical',
+        latitude: 23.81032,
+        longitude: 90.41252,
+        address: 'Mirpur Road',
+        timestamp: baseTime,
+        status: 'detected',
+        confidenceScore: 0.91,
+        reportedBy: 'You',
+        visualHash: 'short', // Should not be treated as a valid 16-char hash
+        detections: const [
+          DetectedHazard(
+            rect: Rect.fromLTWH(0.2, 0.2, 0.3, 0.3),
+            confidence: 0.91,
+            label: 'Potholes',
+            depthCm: 6.5,
+          ),
+          DetectedHazard(
+            rect: Rect.fromLTWH(0.6, 0.2, 0.2, 0.4),
+            confidence: 0.85,
+            label: 'Longitudinal Crack',
+          ),
+        ],
+      );
+
+      expect(
+        HazardMatcher.areHazardTypesCompatible(multiNew, existingItem),
+        true,
+      );
+      final match = HazardMatcher.instance.evaluateMatch(multiNew, existingItem);
+      expect(match.distanceMeters, greaterThan(0.5));
+      expect(match.visualMatch, 0.50);
+    });
   });
 }
 

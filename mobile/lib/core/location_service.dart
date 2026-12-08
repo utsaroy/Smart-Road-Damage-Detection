@@ -16,8 +16,8 @@ class LocationService {
   bool _hasRealGpsFix = false;
   bool get hasRealGpsFix => _hasRealGpsFix;
 
-  /// Restores last persisted GPS coordinates from SQLite and checks device OS cached position.
-  /// Eliminates the default Dhaka jump on app launch.
+  /// Restores last persisted GPS coordinates from SQLite for initial map centering.
+  /// Leaves [_hasRealGpsFix] false until a live GPS fix or permitted OS fix is obtained.
   Future<void> init() async {
     try {
       final settings = await DatabaseService.instance.getAllSettings();
@@ -26,16 +26,19 @@ class LocationService {
         final lng = double.tryParse(settings['last_longitude']!);
         if (lat != null && lng != null) {
           _lastKnownLocation = LatLng(lat, lng);
-          _hasRealGpsFix = true;
         }
       }
 
-      // Check OS native cached position immediately without waiting for GPS lock
-      final osPos = await Geolocator.getLastKnownPosition();
-      if (osPos != null) {
-        _lastKnownLocation = LatLng(osPos.latitude, osPos.longitude);
-        _hasRealGpsFix = true;
-        _persistLocation(_lastKnownLocation);
+      // Only query OS cached position when location permission is already granted
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always) {
+        final osPos = await Geolocator.getLastKnownPosition();
+        if (osPos != null) {
+          _lastKnownLocation = LatLng(osPos.latitude, osPos.longitude);
+          _hasRealGpsFix = true;
+          _persistLocation(_lastKnownLocation);
+        }
       }
     } catch (_) {}
   }
@@ -125,7 +128,28 @@ class LocationService {
     return Geolocator.distanceBetween(startLat, startLng, endLat, endLng);
   }
 
-  /// Optional position stream for live movement tracking
+  /// Stream for live movement tracking, returning null if services/permissions are unavailable.
+  Future<Stream<Position>?> getPermittedPositionStream() async {
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return null;
+      final perm = await Geolocator.checkPermission();
+      if (perm != LocationPermission.whileInUse &&
+          perm != LocationPermission.always) {
+        return null;
+      }
+      return Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 2,
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Synchronous stream wrapper retained for existing callers.
   Stream<Position>? getPositionStream() {
     try {
       return Geolocator.getPositionStream(

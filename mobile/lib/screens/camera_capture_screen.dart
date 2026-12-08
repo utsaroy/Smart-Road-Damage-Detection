@@ -41,6 +41,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   Timer? _focusHideTimer;
   bool _isExiting = false;
   bool _isStoppingController = false;
+  Future<void>? _setupLock;
   Future<void>? _inFlightInitFuture;
   Future<XFile>? _inFlightCaptureFuture;
 
@@ -138,6 +139,24 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
   }
 
   Future<void> _setupController(CameraDescription camera) async {
+    if (_setupLock != null) {
+      await _setupLock;
+    }
+    final completer = Completer<void>();
+    _setupLock = completer.future;
+    try {
+      await _setupControllerImpl(camera);
+    } finally {
+      if (identical(_setupLock, completer.future)) {
+        _setupLock = null;
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    }
+  }
+
+  Future<void> _setupControllerImpl(CameraDescription camera) async {
     if (!mounted || _isExiting) return;
     final prevController = _controller;
 
@@ -218,9 +237,11 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     } else if (state == AppLifecycleState.resumed) {
       if (!_isExiting &&
           _capturedImagePath == null &&
+          !_isCapturing &&
           _cameras.isNotEmpty &&
           _controller == null &&
-          !_isSwitchingCamera) {
+          !_isSwitchingCamera &&
+          _setupLock == null) {
         _setupController(_cameras[_selectedCameraIndex]);
       }
     }
@@ -414,10 +435,15 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     required String source,
   }) async {
     if (!mounted || _isExiting) return;
+    final loc = LocaleService.instance;
     setState(() {
       _capturedImagePath = imagePath;
-      _statusMessage = 'Checking Image Clarity...';
-      _subStatusMessage = 'Validating exposure and sharpness...';
+      _statusMessage = loc.isBangla
+          ? 'ছবির মান যাচাই করা হচ্ছে...'
+          : 'Checking Image Clarity...';
+      _subStatusMessage = loc.isBangla
+          ? 'আলো ও স্পষ্টতা পরীক্ষা করা হচ্ছে...'
+          : 'Validating exposure and sharpness...';
     });
 
     final quality =
@@ -427,15 +453,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       final proceed = await _confirmQualityOrRetake(quality);
       if (!mounted || _isExiting) return;
       if (!proceed) {
-        setState(() {
-          _isCapturing = false;
-          _capturedImagePath = null;
-          _statusMessage = 'Point camera at road';
-          _subStatusMessage = 'Inspecting road surface for damage...';
-        });
-        try {
-          await _controller?.resumePreview();
-        } catch (_) {}
+        await _resetViewfinderState(loc);
         return;
       }
     }
@@ -443,8 +461,12 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     // Stage 1: Fast hazard detection (~100-150ms)
     setState(() {
       _capturedImagePath = imagePath;
-      _statusMessage = 'Detecting Road Hazards...';
-      _subStatusMessage = 'Running YOLOv8 neural network...';
+      _statusMessage = loc.isBangla
+          ? 'রাস্তার ক্ষতি সনাক্ত হচ্ছে...'
+          : 'Detecting Road Hazards...';
+      _subStatusMessage = loc.isBangla
+          ? 'YOLOv8 নিউরাল নেটওয়ার্ক চলছে...'
+          : 'Running YOLOv8 neural network...';
     });
 
     final initialResult = await DetectionService.instance.detectHazards(
@@ -453,6 +475,25 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     );
     if (!mounted || _isExiting) return;
 
+    if (initialResult.hasError) {
+      await _resetViewfinderState(loc);
+      if (mounted && !_isExiting) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              loc.isBangla
+                  ? 'এআই সনাক্তকরণ ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
+                  : (initialResult.errorMessage ??
+                      'Road AI detection failed. Please try again.'),
+            ),
+            backgroundColor: AppTheme.severityCritical,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
     final report = initialResult.report;
     final potholeHazards = report.detections.where((d) {
       final l = d.label.toLowerCase();
@@ -460,11 +501,16 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
     }).toList();
 
     DetectionResult finalResult = initialResult;
+    final translatedType = loc.translateDamageType(report.damageType);
 
     if (potholeHazards.isNotEmpty) {
       setState(() {
-        _statusMessage = '${report.damageType} Detected!';
-        _subStatusMessage = 'Estimating cavity depth with Depth Anything V2...';
+        _statusMessage = loc.isBangla
+            ? '$translatedType সনাক্ত হয়েছে!'
+            : '${report.damageType} Detected!';
+        _subStatusMessage = loc.isBangla
+            ? 'Depth Anything V2 দিয়ে গর্তের গভীরতা নির্ণয় হচ্ছে...'
+            : 'Estimating cavity depth with Depth Anything V2...';
       });
       HapticFeedback.lightImpact();
 
@@ -476,8 +522,12 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           await DetectionService.instance.estimateDepthForReport(initialResult);
     } else if (report.detections.isNotEmpty) {
       setState(() {
-        _statusMessage = '${report.damageType} Detected!';
-        _subStatusMessage = 'Finalizing hazard report...';
+        _statusMessage = loc.isBangla
+            ? '$translatedType সনাক্ত হয়েছে!'
+            : '${report.damageType} Detected!';
+        _subStatusMessage = loc.isBangla
+            ? 'ক্ষতির রিপোর্ট প্রস্তুত হচ্ছে...'
+            : 'Finalizing hazard report...';
       });
       HapticFeedback.lightImpact();
       await Future.delayed(const Duration(milliseconds: 350));
@@ -485,6 +535,21 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
 
     if (!mounted || _isExiting) return;
     await _handlePostDetection(finalResult);
+  }
+
+  Future<void> _resetViewfinderState(LocaleService loc) async {
+    if (!mounted || _isExiting) return;
+    setState(() {
+      _isCapturing = false;
+      _capturedImagePath = null;
+      _statusMessage = loc.isBangla ? 'রাস্তার দিকে ক্যামেরা ধরুন' : 'Point camera at road';
+      _subStatusMessage = loc.isBangla
+          ? 'ক্ষতি সনাক্তকরণের জন্য প্রস্তুত...'
+          : 'Inspecting road surface for damage...';
+    });
+    try {
+      await _controller?.resumePreview();
+    } catch (_) {}
   }
 
   Future<void> _takePicture() async {
@@ -619,41 +684,59 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
           }
         }
 
-        // Only display duplicate match modal if HSI indicates a genuine match candidate (HSI >= 0.48).
-        // If similarity is low (< 48%), it automatically separates without disturbing the user!
+        // Auto-merge silently when HSI indicates a strong match (>= 0.75).
+        // Show confirmation prompt for moderate candidates (0.48 <= HSI < 0.75).
+        // Below 0.48, automatically separate as a distinct hazard.
         if (bestCandidate != null && bestResult != null && bestResult.isCandidate) {
-          final action = await _showDuplicateMatchSheet(report, bestCandidate, bestResult);
+          final String? action = bestResult.isStrongMatch
+              ? 'confirm'
+              : await _showDuplicateMatchSheet(report, bestCandidate, bestResult);
           if (!mounted || _isExiting) return;
 
           if (action == 'confirm') {
-            // Upvote existing hazard and append new photo to its historical gallery
-            // without creating a duplicate child record in Saved.
-            await ReportRepository.instance.upvoteHazard(
+            final bool addedVote = await ReportRepository.instance.upvoteHazard(
               bestCandidate.id,
               photoPath: report.imagePath,
               syncRemote: false,
             );
-            SyncService.instance.syncNow();
+            await DetectionService.instance.deleteUnusedDepthMap(report);
+            if (addedVote) {
+              SyncService.instance.syncNow();
+            } else {
+              await DetectionService.instance.deleteUnusedCaptureImage(report);
+            }
 
             await _popSafely(DetectionResult(
               report: report.copyWith(parentReportId: bestCandidate.id),
               confidence: result.confidence,
               isRealLocation: result.isRealLocation,
               imageSource: result.imageSource,
-              saveOutcome: DetectionSaveOutcome.verifiedExisting,
+              saveOutcome: addedVote
+                  ? DetectionSaveOutcome.verifiedExisting
+                  : DetectionSaveOutcome.alreadyVerified,
             ));
             return;
           } else if (action == 'resolve_vote') {
-            await ReportRepository.instance.voteResolveHazard(
+            final bool voted = await ReportRepository.instance.voteResolveHazard(
               bestCandidate.id,
               syncRemote: false,
             );
-            SyncService.instance.syncNow();
+            await DetectionService.instance.deleteReportFiles(report);
+            if (voted) {
+              SyncService.instance.syncNow();
+            }
 
             if (mounted && !_isExiting) {
+              final loc = LocaleService.instance;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text(LocaleService.instance.t('resolve_vote_recorded')),
+                  content: Text(
+                    voted
+                        ? loc.t('resolve_vote_recorded')
+                        : (loc.isBangla
+                            ? 'আপনি ইতিমধ্যেই সমাধানের জন্য ভোট দিয়েছেন।'
+                            : 'You have already voted this hazard as fixed.'),
+                  ),
                   behavior: SnackBarBehavior.floating,
                   duration: const Duration(seconds: 3),
                 ),
@@ -683,22 +766,16 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       if (!mounted || _isExiting) return;
 
       if (shouldSave != true) {
-        // User tapped 'Retake' or dismissed sheet -> resume camera viewfinder cleanly
-        setState(() {
-          _isCapturing = false;
-          _capturedImagePath = null;
-          _statusMessage = 'Point camera at road';
-          _subStatusMessage = 'Inspecting road surface for damage...';
-        });
-        try {
-          await _controller?.resumePreview();
-        } catch (_) {}
+        // User tapped 'Retake' or dismissed sheet -> delete unconfirmed files & resume camera
+        await DetectionService.instance.deleteReportFiles(report);
+        await _resetViewfinderState(LocaleService.instance);
         return;
       }
     }
 
     if (!mounted || _isExiting) return;
     if (isNoDamage) {
+      await DetectionService.instance.deleteReportFiles(report);
       // Do not persist clean-road scans into Saved or SQLite.
       await _popSafely(DetectionResult(
         report: report,
@@ -942,19 +1019,11 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(10),
-                            child: newReport.imagePath != null && newReport.imagePath!.isNotEmpty
-                                ? Image.file(
-                                    File(newReport.imagePath!),
-                                    width: double.infinity,
-                                    height: 80,
-                                    fit: BoxFit.cover,
-                                  )
-                                : Container(
-                                    width: double.infinity,
-                                    height: 80,
-                                    color: Colors.grey.shade200,
-                                    child: const Icon(Icons.camera_alt, color: Colors.grey),
-                                  ),
+                            child: ReportImage(
+                              imagePath: newReport.imagePath,
+                              width: double.infinity,
+                              height: 80,
+                            ),
                           ),
                           const SizedBox(height: 8),
                           Text(
@@ -1167,7 +1236,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                             _subStatusMessage,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
-                              color: AppTheme.textSecondary,
+                              color: Colors.white70,
                               fontSize: 12,
                             ),
                           ),
@@ -1201,9 +1270,11 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
+        errorBuilder: (_, _, _) => const ColoredBox(color: Colors.black),
       );
     }
     if (_initError != null) {
+      final loc = LocaleService.instance;
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
@@ -1212,7 +1283,7 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
             children: [
               const Icon(
                 Icons.videocam_off_rounded,
-                color: AppTheme.textMuted,
+                color: Colors.white54,
                 size: 56,
               ),
               const SizedBox(height: 16),
@@ -1235,21 +1306,25 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                   ),
                 ),
                 icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Choose from Gallery'),
+                label: Text(
+                  loc.isBangla ? 'গ্যালারি থেকে বাছাই করুন' : 'Choose from Gallery',
+                ),
                 onPressed: _pickFromGallery,
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.white,
-                  side: const BorderSide(color: AppTheme.borderMedium),
+                  side: const BorderSide(color: AppTheme.borderDark),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
                 ),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Run Test Simulation'),
-                onPressed: _takePicture,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(
+                  loc.isBangla ? 'ক্যামেরা পুনরায় চালু করুন' : 'Retry Camera',
+                ),
+                onPressed: _initCameras,
               ),
             ],
           ),
@@ -1403,9 +1478,11 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
                       color: Colors.black.withValues(alpha: 0.65),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Text(
-                      'FRAME ROAD DAMAGE & SNAP PHOTO',
-                      style: TextStyle(
+                    child: Text(
+                      LocaleService.instance.isBangla
+                          ? 'ক্ষতি ফ্রেমে রেখে ছবি তুলুন'
+                          : 'FRAME ROAD DAMAGE & SNAP PHOTO',
+                      style: const TextStyle(
                         color: AppTheme.accentAmber,
                         fontSize: 9.5,
                         fontWeight: FontWeight.w800,
@@ -1445,18 +1522,18 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
               color: AppTheme.accentOrange.withValues(alpha: 0.4),
             ),
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
+              const Icon(
                 Icons.camera_alt_rounded,
                 color: AppTheme.accentOrange,
                 size: 14,
               ),
-              SizedBox(width: 6),
+              const SizedBox(width: 6),
               Text(
-                'ROAD SCANNER',
-                style: TextStyle(
+                LocaleService.instance.isBangla ? 'সড়ক স্ক্যানার' : 'ROAD SCANNER',
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
@@ -1482,9 +1559,13 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
               ? null
               : (_hasFlash ? _toggleTorch : () {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Flash is not available on this camera.'),
-                      duration: Duration(seconds: 1),
+                    SnackBar(
+                      content: Text(
+                        LocaleService.instance.isBangla
+                            ? 'এই ক্যামেরায় ফ্ল্যাশ সুবিধা নেই।'
+                            : 'Flash is not available on this camera.',
+                      ),
+                      duration: const Duration(seconds: 1),
                       behavior: SnackBarBehavior.floating,
                     ),
                   );

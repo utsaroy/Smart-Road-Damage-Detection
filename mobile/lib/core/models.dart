@@ -1,6 +1,30 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 
+double _parseDouble(dynamic value, [double fallback = 0.0]) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value) ?? fallback;
+  return fallback;
+}
+
+double? _parseNullableDouble(dynamic value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
+}
+
+int _parseInt(dynamic value, [int fallback = 0]) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value) ?? fallback;
+  return fallback;
+}
+
+int? _parseNullableInt(dynamic value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
+}
+
 /// Represents a single road damage hazard detected by the YOLO model.
 class DetectedHazard {
   final Rect rect; // Normalized coordinates 0.0 .. 1.0 (left, top, width, height)
@@ -29,14 +53,14 @@ class DetectedHazard {
 
   factory DetectedHazard.fromMap(Map<String, dynamic> map) => DetectedHazard(
         rect: Rect.fromLTWH(
-          (map['left'] as num).toDouble(),
-          (map['top'] as num).toDouble(),
-          (map['width'] as num).toDouble(),
-          (map['height'] as num).toDouble(),
+          _parseDouble(map['left']).clamp(0.0, 1.0),
+          _parseDouble(map['top']).clamp(0.0, 1.0),
+          _parseDouble(map['width']).clamp(0.0, 1.0),
+          _parseDouble(map['height']).clamp(0.0, 1.0),
         ),
-        confidence: (map['confidence'] as num).toDouble(),
-        label: map['label'] as String? ?? 'Potholes',
-        depthCm: (map['depthCm'] as num?)?.toDouble(),
+        confidence: _parseDouble(map['confidence']).clamp(0.0, 1.0),
+        label: map['label']?.toString() ?? 'Potholes',
+        depthCm: _parseNullableDouble(map['depthCm']),
       );
 
   DetectedHazard copyWith({
@@ -262,7 +286,7 @@ class DamageReport {
       'latitude': latitude,
       'longitude': longitude,
       'address': address,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': timestamp.toUtc().toIso8601String(),
       'status': status,
       'confidenceScore': confidenceScore,
       'reportedBy': reportedBy,
@@ -291,8 +315,8 @@ class DamageReport {
       'resolve_votes_count': resolveVotesCount,
       'resolveVotedUserIds': resolveVotedUserIds,
       'resolve_voted_user_ids': resolveVotedUserIds,
-      'lastVerifiedAt': (lastVerifiedAt ?? timestamp).toIso8601String(),
-      'last_verified_at': (lastVerifiedAt ?? timestamp).toIso8601String(),
+      'lastVerifiedAt': (lastVerifiedAt ?? timestamp).toUtc().toIso8601String(),
+      'last_verified_at': (lastVerifiedAt ?? timestamp).toUtc().toIso8601String(),
       'parentReportId': parentReportId,
       'parent_report_id': parentReportId,
       'division': division,
@@ -343,10 +367,10 @@ class DamageReport {
         map['bbox_right'] != null &&
         map['bbox_bottom'] != null) {
       box = Rect.fromLTRB(
-        (map['bbox_left'] as num).toDouble(),
-        (map['bbox_top'] as num).toDouble(),
-        (map['bbox_right'] as num).toDouble(),
-        (map['bbox_bottom'] as num).toDouble(),
+        _parseDouble(map['bbox_left']),
+        _parseDouble(map['bbox_top']),
+        _parseDouble(map['bbox_right']),
+        _parseDouble(map['bbox_bottom']),
       );
     }
 
@@ -357,22 +381,26 @@ class DamageReport {
           final decoded = jsonDecode(map['detections'] as String);
           if (decoded is List) {
             detectionsList = decoded
-                .map((item) => DetectedHazard.fromMap(Map<String, dynamic>.from(item as Map)))
+                .whereType<Map>()
+                .map((item) => DetectedHazard.fromMap(Map<String, dynamic>.from(item)))
                 .toList();
           }
         } catch (_) {}
       } else if (map['detections'] is List) {
         detectionsList = (map['detections'] as List)
-            .map((item) =>
-                DetectedHazard.fromMap(Map<String, dynamic>.from(item as Map)))
+            .whereType<Map>()
+            .map((item) => DetectedHazard.fromMap(Map<String, dynamic>.from(item)))
             .toList();
       }
     } else if (box != null) {
       detectionsList = [
         DetectedHazard(
           rect: box,
-          confidence: (map['confidenceScore'] as num?)?.toDouble() ?? 0.0,
-          label: map['damageType'] as String? ?? 'Pothole',
+          confidence: _parseNullableDouble(
+                map['confidenceScore'] ?? map['confidence_score'],
+              ) ??
+              0.0,
+          label: (map['damageType'] ?? map['damage_type'])?.toString() ?? 'Potholes',
         ),
       ];
     }
@@ -418,80 +446,79 @@ class DamageReport {
       damageType:
           (map['damageType'] ?? map['damage_type'])?.toString() ?? 'Pothole',
       severity: map['severity']?.toString() ?? 'Medium',
-      latitude: (map['latitude'] as num).toDouble(),
-      longitude: (map['longitude'] as num).toDouble(),
-      address: map['address'] as String? ?? 'Unknown Location',
-      timestamp: (DateTime.tryParse(map['timestamp'] as String? ??
-                  map['created_at'] as String? ??
+      latitude: _parseDouble(map['latitude']),
+      longitude: _parseDouble(map['longitude']),
+      address: map['address']?.toString() ?? 'Unknown Location',
+      timestamp: (DateTime.tryParse(map['timestamp']?.toString() ??
+                  map['created_at']?.toString() ??
                   '') ??
               DateTime.now())
           .toLocal(),
-      status: map['status'] as String? ?? 'detected',
+      status: map['status']?.toString() ?? 'detected',
       confidenceScore:
-          ((map['confidenceScore'] ?? map['confidence_score']) as num?)
-                  ?.toDouble() ??
+          _parseNullableDouble(map['confidenceScore'] ?? map['confidence_score']) ??
               0.0,
-      reportedBy: map['reportedBy'] as String? ??
-          map['reported_by'] as String? ??
+      reportedBy: map['reportedBy']?.toString() ??
+          map['reported_by']?.toString() ??
           'Community',
       damageAreaSqM:
-          ((map['damageAreaSqM'] ?? map['damage_area_sq_m']) as num?)
-              ?.toDouble(),
-      notes: map['notes'] as String?,
-      imagePath: (map['imagePath'] ?? map['image_url']) as String?,
+          _parseNullableDouble(map['damageAreaSqM'] ?? map['damage_area_sq_m']),
+      notes: map['notes']?.toString(),
+      imagePath: (map['imagePath'] ?? map['image_url'])?.toString(),
       crackWidthMm:
-          ((map['crackWidthMm'] ?? map['crack_width_mm']) as num?)?.toDouble(),
-      estimatedDepthCm:
-          ((map['estimatedDepthCm'] ?? map['estimated_depth_cm']) as num?)
-              ?.toDouble(),
-      depthMapPath: (map['depthMapPath'] ?? map['depth_map_url']) as String?,
-      relativeDropPercent:
-          ((map['relativeDropPercent'] ?? map['relative_drop_percent']) as num?)
-              ?.toDouble(),
+          _parseNullableDouble(map['crackWidthMm'] ?? map['crack_width_mm']),
+      estimatedDepthCm: _parseNullableDouble(
+        map['estimatedDepthCm'] ?? map['estimated_depth_cm'],
+      ),
+      depthMapPath: (map['depthMapPath'] ?? map['depth_map_url'])?.toString(),
+      relativeDropPercent: _parseNullableDouble(
+        map['relativeDropPercent'] ?? map['relative_drop_percent'],
+      ),
       roadRimLevel:
-          ((map['roadRimLevel'] ?? map['road_rim_level']) as num?)?.toDouble(),
-      cavityFloorLevel:
-          ((map['cavityFloorLevel'] ?? map['cavity_floor_level']) as num?)
-              ?.toDouble(),
-      depthRecommendedAction: (map['depthRecommendedAction'] ??
-          map['depth_recommended_action']) as String?,
+          _parseNullableDouble(map['roadRimLevel'] ?? map['road_rim_level']),
+      cavityFloorLevel: _parseNullableDouble(
+        map['cavityFloorLevel'] ?? map['cavity_floor_level'],
+      ),
+      depthRecommendedAction:
+          (map['depthRecommendedAction'] ?? map['depth_recommended_action'])
+              ?.toString(),
       detections: detectionsList,
       boundingBox: box,
-      imageWidth: map['imageWidth'] as int?,
-      imageHeight: map['imageHeight'] as int?,
-      verificationCount:
-          (map['verificationCount'] ?? map['verification_count'] as num?)
-                  ?.toInt() ??
-              1,
+      imageWidth: _parseNullableInt(map['imageWidth'] ?? map['image_width']),
+      imageHeight: _parseNullableInt(map['imageHeight'] ?? map['image_height']),
+      verificationCount: _parseInt(
+        map['verificationCount'] ?? map['verification_count'],
+        1,
+      ),
       upvotedUserIds: upvotedList,
-      resolveVotesCount:
-          (map['resolveVotesCount'] ?? map['resolve_votes_count'] as num?)
-                  ?.toInt() ??
-              0,
+      resolveVotesCount: _parseInt(
+        map['resolveVotesCount'] ?? map['resolve_votes_count'],
+        0,
+      ),
       resolveVotedUserIds: resolveVotedList,
-      lastVerifiedAt: (DateTime.tryParse(map['lastVerifiedAt'] as String? ??
-                  map['last_verified_at'] as String? ??
+      lastVerifiedAt: (DateTime.tryParse(map['lastVerifiedAt']?.toString() ??
+                  map['last_verified_at']?.toString() ??
                   '') ??
-              DateTime.tryParse(map['timestamp'] as String? ??
-                  map['created_at'] as String? ??
+              DateTime.tryParse(map['timestamp']?.toString() ??
+                  map['created_at']?.toString() ??
                   ''))
           ?.toLocal(),
       parentReportId:
-          (map['parentReportId'] ?? map['parent_report_id']) as String?,
-      division: map['division'] as String?,
-      district: map['district'] as String?,
-      upazilla: map['upazilla'] as String?,
-      roadName: (map['roadName'] ?? map['road_name']) as String?,
+          (map['parentReportId'] ?? map['parent_report_id'])?.toString(),
+      division: map['division']?.toString(),
+      district: map['district']?.toString(),
+      upazilla: map['upazilla']?.toString(),
+      roadName: (map['roadName'] ?? map['road_name'])?.toString(),
       priorityScore:
-          ((map['priorityScore'] ?? map['priority_score']) as num?)
-                  ?.toDouble() ??
+          _parseNullableDouble(map['priorityScore'] ?? map['priority_score']) ??
               0.0,
       isFalseDetection: map['isFalseDetection'] == 1 ||
-          map['is_false_detection'] == true,
+          map['isFalseDetection'] == true ||
+          map['is_false_detection'] == true ||
+          map['is_false_detection'] == 1,
       engineerNotes:
-          (map['engineerNotes'] ?? map['engineer_notes']) as String?,
-      visualHash:
-          (map['visualHash'] ?? map['visual_hash']) as String?,
+          (map['engineerNotes'] ?? map['engineer_notes'])?.toString(),
+      visualHash: (map['visualHash'] ?? map['visual_hash'])?.toString(),
       galleryPhotos: galleryList,
     );
   }
@@ -514,12 +541,20 @@ class DamageReport {
     return s == 'pending_resolution' || s == 'repair_submitted';
   }
 
+  /// Active municipal crew work statuses must not be masked by prior resolve votes.
+  static bool isActiveRepairWorkStatus(String status) {
+    final s = status.trim().toLowerCase();
+    return s == 'assigned' || s == 'under_repair' || s == 'rework_required';
+  }
+
   bool get isResolved => isResolvedStatus(status);
   bool get isRejected => isRejectedStatus(status);
   bool get isClosed => isClosedStatus(status) || isFalseDetection;
 
   bool get isPendingResolution =>
-      !isClosed && (resolveVotesCount > 0 || isPendingResolutionStatus(status));
+      !isClosed &&
+      !isActiveRepairWorkStatus(status) &&
+      (resolveVotesCount > 0 || isPendingResolutionStatus(status));
 
   IconData get statusIcon {
     if (isPendingResolution) return Icons.build_circle_outlined;
@@ -637,7 +672,7 @@ class HazardAlert {
       'distanceMeters': distanceMeters,
       'address': address,
       'damageType': damageType,
-      'lastReported': lastReported.toIso8601String(),
+      'lastReported': lastReported.toUtc().toIso8601String(),
       'latitude': latitude,
       'longitude': longitude,
       'isActive': isActive ? 1 : 0,
@@ -646,18 +681,19 @@ class HazardAlert {
 
   factory HazardAlert.fromMap(Map<String, dynamic> map) {
     return HazardAlert(
-      id: map['id'] as String,
-      title: map['title'] as String,
-      severity: map['severity'] as String,
-      distanceMeters: (map['distanceMeters'] as num?)?.toDouble() ?? 0.0,
-      address: map['address'] as String? ?? '',
-      damageType: map['damageType'] as String? ?? 'Pothole',
+      id: map['id']?.toString() ?? '',
+      title: map['title']?.toString() ?? 'Road Hazard',
+      severity: map['severity']?.toString() ?? 'Medium',
+      distanceMeters: _parseDouble(map['distanceMeters']),
+      address: map['address']?.toString() ?? '',
+      damageType: map['damageType']?.toString() ?? 'Potholes',
       lastReported:
-          DateTime.tryParse(map['lastReported'] as String? ?? '') ??
-          DateTime.now(),
-      latitude: (map['latitude'] as num?)?.toDouble() ?? 23.8103,
-      longitude: (map['longitude'] as num?)?.toDouble() ?? 90.4125,
-      isActive: (map['isActive'] as int? ?? 1) == 1,
+          (DateTime.tryParse(map['lastReported']?.toString() ?? '') ??
+                  DateTime.now())
+              .toLocal(),
+      latitude: _parseDouble(map['latitude'], 23.8103),
+      longitude: _parseDouble(map['longitude'], 90.4125),
+      isActive: _parseInt(map['isActive'], 1) == 1,
     );
   }
 }
@@ -786,17 +822,22 @@ class MapHazardItem {
 enum DetectionSaveOutcome {
   savedNew,
   verifiedExisting,
+  alreadyVerified,
   votedResolve,
   noDamage,
+  error,
 }
 
-/// Result returned from Camera capture / simulated AI detection
+/// Result returned from Camera capture / AI detection pipeline.
 class DetectionResult {
   final DamageReport report;
   final double confidence;
   final bool isRealLocation;
   final String? imageSource;
   final DetectionSaveOutcome saveOutcome;
+  final String? errorMessage;
+
+  bool get hasError => saveOutcome == DetectionSaveOutcome.error;
 
   DetectionResult({
     required this.report,
@@ -804,6 +845,7 @@ class DetectionResult {
     this.isRealLocation = true,
     this.imageSource,
     this.saveOutcome = DetectionSaveOutcome.savedNew,
+    this.errorMessage,
   }) : confidence = confidence ?? report.confidenceScore;
 }
 

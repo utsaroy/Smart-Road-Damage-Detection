@@ -31,15 +31,42 @@ class GeoTagger {
   /// Resolve administrative division, district, and upazilla for given coordinates.
   /// Works completely offline with zero network latency.
   static GeoRegionInfo resolve(double lat, double lng) {
-    // 1. Check Chittagong Division
-    if (lat >= 20.6 && lat <= 24.2 && lng >= 91.0 && lng <= 92.7) {
-      if (lat <= 21.8) {
+    // 0. Guard coordinates physically outside Bangladesh boundaries
+    if (lat < 20.5 || lat > 26.7 || lng < 88.0 || lng > 92.7) {
+      return const GeoRegionInfo(
+        division: 'Outside Bangladesh',
+        district: 'Unknown',
+        upazilla: 'Unknown',
+      );
+    }
+
+    // 1. Check Comilla first (strictly inside 23.25..23.75, 90.80..91.35) so Chittagong division box doesn't swallow it
+    if (lat >= 23.25 && lat <= 23.75 && lng >= 90.80 && lng <= 91.35) {
+      return const GeoRegionInfo(
+        division: 'Chittagong',
+        district: 'Comilla',
+        upazilla: 'Comilla Adarsha Sadar',
+      );
+    }
+
+    // 2. Check Sylhet Division before Chittagong (strictly >= 24.05 north)
+    if (lat >= 24.05 && lat <= 25.25 && lng >= 91.05 && lng <= 92.60) {
+      return const GeoRegionInfo(
+        division: 'Sylhet',
+        district: 'Sylhet',
+        upazilla: 'Sylhet Sadar',
+      );
+    }
+
+    // 3. Check Chittagong Division (east of Comilla/Noakhali or south of 23.25)
+    if (lat >= 20.60 && lat <= 24.05 && lng >= 91.10 && lng <= 92.70) {
+      if (lat <= 21.80) {
         return const GeoRegionInfo(
           division: 'Chittagong',
           district: "Cox's Bazar",
           upazilla: "Cox's Bazar Sadar",
         );
-      } else if (lat >= 22.2 && lat <= 22.5 && lng >= 91.7 && lng <= 92.0) {
+      } else if (lat >= 22.25 && lat <= 22.50 && lng >= 91.75 && lng <= 92.00) {
         return const GeoRegionInfo(
           division: 'Chittagong',
           district: 'Chittagong',
@@ -53,18 +80,18 @@ class GeoTagger {
       );
     }
 
-    // 2. Check Sylhet Division
-    if (lat >= 23.9 && lat <= 25.2 && lng >= 91.2 && lng <= 92.6) {
+    // 4. Check Rangpur Division (strictly > 25.20 north)
+    if (lat > 25.20 && lat <= 26.65 && lng >= 88.20 && lng <= 89.85) {
       return const GeoRegionInfo(
-        division: 'Sylhet',
-        district: 'Sylhet',
-        upazilla: 'Sylhet Sadar',
+        division: 'Rangpur',
+        district: 'Rangpur',
+        upazilla: 'Rangpur Sadar',
       );
     }
 
-    // 3. Check Rajshahi Division
-    if (lat >= 24.0 && lat <= 25.2 && lng >= 88.0 && lng <= 89.8) {
-      if (lng >= 89.2) {
+    // 5. Check Rajshahi Division
+    if (lat >= 24.00 && lat <= 25.20 && lng >= 88.00 && lng <= 89.80) {
+      if (lng >= 89.20) {
         return const GeoRegionInfo(
           division: 'Rajshahi',
           district: 'Bogra',
@@ -78,18 +105,18 @@ class GeoTagger {
       );
     }
 
-    // 4. Check Rangpur Division
-    if (lat >= 25.2 && lat <= 26.6 && lng >= 88.2 && lng <= 89.8) {
+    // 6. Check Mymensingh Division
+    if (lat >= 24.50 && lat <= 25.30 && lng > 89.80 && lng <= 91.05) {
       return const GeoRegionInfo(
-        division: 'Rangpur',
-        district: 'Rangpur',
-        upazilla: 'Rangpur Sadar',
+        division: 'Mymensingh',
+        district: 'Mymensingh',
+        upazilla: 'Mymensingh Sadar',
       );
     }
 
-    // 5. Check Khulna Division
-    if (lat >= 21.6 && lat <= 24.1 && lng >= 88.5 && lng <= 89.9) {
-      if (lat >= 23.0) {
+    // 7. Check Khulna Division
+    if (lat >= 21.60 && lat <= 24.10 && lng >= 88.50 && lng <= 89.90) {
+      if (lat >= 23.00) {
         return const GeoRegionInfo(
           division: 'Khulna',
           district: 'Jessore',
@@ -103,8 +130,8 @@ class GeoTagger {
       );
     }
 
-    // 6. Check Barisal Division
-    if (lat >= 21.8 && lat <= 23.1 && lng >= 89.9 && lng <= 90.9) {
+    // 8. Check Barisal Division
+    if (lat >= 21.80 && lat <= 23.10 && lng > 89.90 && lng <= 90.90) {
       return const GeoRegionInfo(
         division: 'Barisal',
         district: 'Barisal',
@@ -112,32 +139,16 @@ class GeoTagger {
       );
     }
 
-    // 7. Check Mymensingh Division
-    if (lat >= 24.5 && lat <= 25.3 && lng >= 89.8 && lng <= 91.0) {
-      return const GeoRegionInfo(
-        division: 'Mymensingh',
-        district: 'Mymensingh',
-        upazilla: 'Mymensingh Sadar',
-      );
-    }
-
-    // 8. Dhaka Division (Capital Metropolitan Area & neighboring districts)
-    if (lat >= 23.35 && lat <= 23.58 && lng >= 90.65 && lng <= 91.35) {
-      return const GeoRegionInfo(
-        division: 'Chittagong',
-        district: 'Comilla',
-        upazilla: 'Comilla Adarsha Sadar',
-      );
-    }
-    if (lat >= 24.15 && lat <= 24.45 && lng >= 89.80 && lng <= 90.15) {
+    // 9. Dhaka Division (Bounded District & Capital Metropolitan regions)
+    if (lat >= 24.15 && lat <= 24.50 && lng >= 89.80 && lng <= 90.20) {
       return const GeoRegionInfo(
         division: 'Dhaka',
         district: 'Tangail',
         upazilla: 'Tangail Sadar',
       );
     }
-    if (lat >= 23.9 && lat <= 24.5 && lng >= 90.2 && lng <= 90.6) {
-      if (lat >= 24.1) {
+    if (lat >= 23.90 && lat <= 24.50 && lng > 90.20 && lng <= 90.65) {
+      if (lat >= 24.10) {
         return const GeoRegionInfo(
           division: 'Dhaka',
           district: 'Gazipur',
@@ -149,54 +160,64 @@ class GeoTagger {
         district: 'Gazipur',
         upazilla: 'Gazipur Sadar',
       );
-    } else if (lat >= 23.5 && lat <= 23.7 && lng >= 90.4 && lng <= 90.6) {
+    }
+    if (lat >= 23.50 && lat <= 23.72 && lng >= 90.42 && lng <= 90.65) {
       return const GeoRegionInfo(
         division: 'Dhaka',
         district: 'Narayanganj',
         upazilla: 'Narayanganj Sadar',
       );
-    } else if (lat >= 23.82 && lat <= 23.93 && lng >= 90.20 && lng <= 90.34) {
+    }
+    if (lat >= 23.82 && lat <= 23.95 && lng >= 90.20 && lng <= 90.34) {
       return const GeoRegionInfo(
         division: 'Dhaka',
         district: 'Dhaka',
         upazilla: 'Savar',
       );
-    } else if (lat >= 23.85) {
+    }
+    if (lat >= 23.65 && lat <= 23.95 && lng >= 90.30 && lng <= 90.52) {
+      if (lat >= 23.85) {
+        return const GeoRegionInfo(
+          division: 'Dhaka',
+          district: 'Dhaka',
+          upazilla: 'Uttara',
+        );
+      } else if (lat >= 23.78 && lng >= 90.39) {
+        return const GeoRegionInfo(
+          division: 'Dhaka',
+          district: 'Dhaka',
+          upazilla: 'Gulshan',
+        );
+      } else if (lat >= 23.78) {
+        return const GeoRegionInfo(
+          division: 'Dhaka',
+          district: 'Dhaka',
+          upazilla: 'Mirpur',
+        );
+      } else if (lat >= 23.70 && lng >= 90.39) {
+        return const GeoRegionInfo(
+          division: 'Dhaka',
+          district: 'Dhaka',
+          upazilla: 'Motijheel',
+        );
+      } else if (lng <= 90.365) {
+        return const GeoRegionInfo(
+          division: 'Dhaka',
+          district: 'Dhaka',
+          upazilla: 'Mohammadpur',
+        );
+      }
       return const GeoRegionInfo(
         division: 'Dhaka',
         district: 'Dhaka',
-        upazilla: 'Uttara',
-      );
-    } else if (lat >= 23.78 && lng >= 90.39) {
-      return const GeoRegionInfo(
-        division: 'Dhaka',
-        district: 'Dhaka',
-        upazilla: 'Gulshan',
-      );
-    } else if (lat >= 23.78) {
-      return const GeoRegionInfo(
-        division: 'Dhaka',
-        district: 'Dhaka',
-        upazilla: 'Mirpur',
-      );
-    } else if (lat >= 23.70 && lng >= 90.39) {
-      return const GeoRegionInfo(
-        division: 'Dhaka',
-        district: 'Dhaka',
-        upazilla: 'Motijheel',
-      );
-    } else if (lng <= 90.365) {
-      return const GeoRegionInfo(
-        division: 'Dhaka',
-        district: 'Dhaka',
-        upazilla: 'Mohammadpur',
+        upazilla: 'Dhanmondi',
       );
     }
 
     return const GeoRegionInfo(
       division: 'Dhaka',
-      district: 'Dhaka',
-      upazilla: 'Dhanmondi',
+      district: 'Dhaka Region',
+      upazilla: 'District Highway',
     );
   }
 

@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -48,7 +47,11 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
   }
 
   void _ensureRepairProofFuture(DamageReport report) {
-    if (!_shouldLoadRepairProof(report)) return;
+    if (!_shouldLoadRepairProof(report)) {
+      _proofFetchStatusKey = null;
+      _repairProofFuture = null;
+      return;
+    }
     final key = '${report.id}|${report.status}';
     if (_proofFetchStatusKey == key && _repairProofFuture != null) return;
     _proofFetchStatusKey = key;
@@ -533,30 +536,41 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
         if (imageUrl.isEmpty) return;
         showDialog(
           context: context,
-          builder: (ctx) => Dialog(
-            backgroundColor: Colors.black,
-            insetPadding: const EdgeInsets.all(14),
-            child: Stack(
-              children: [
-                InteractiveViewer(
-                  minScale: 0.8,
-                  maxScale: 4.0,
-                  child: ReportImage(
-                    imagePath: imageUrl,
-                    fit: BoxFit.contain,
-                  ),
+          builder: (ctx) {
+            final size = MediaQuery.sizeOf(ctx);
+            return Dialog(
+              backgroundColor: Colors.black,
+              insetPadding: const EdgeInsets.all(14),
+              child: SizedBox(
+                width: size.width * 0.92,
+                height: size.height * 0.72,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: InteractiveViewer(
+                        minScale: 0.8,
+                        maxScale: 4.0,
+                        child: Center(
+                          child: ReportImage(
+                            imagePath: imageUrl,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: IconButton(
+                        icon: const Icon(Icons.close, color: Colors.white),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ),
+                  ],
                 ),
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
       child: ClipRRect(
@@ -594,21 +608,15 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
     );
   }
 
-  bool _isResolvableMediaPath(String? path) {
-    if (path == null || path.isEmpty) return false;
-    return path.startsWith('http://') ||
-        path.startsWith('https://') ||
-        File(path).existsSync();
-  }
-
   Widget _buildVisualViewer(DamageReport report, LocaleService loc, Color severityColor) {
-    final photos = report.allPhotos.where(_isResolvableMediaPath).toList();
+    final photos = report.allPhotos.where((p) => p.isNotEmpty).toList();
     final safeIndex = photos.isEmpty
         ? 0
         : _selectedPhotoIndex.clamp(0, photos.length - 1);
     final hasImage = photos.isNotEmpty;
     final activePath = hasImage ? photos[safeIndex] : report.imagePath;
-    final isPrimaryPhoto = safeIndex == 0;
+    final isPrimaryPhoto =
+        report.imagePath != null && activePath == report.imagePath;
     final displayReport = isPrimaryPhoto
         ? report
         : report.copyWith(imagePath: activePath);
@@ -675,28 +683,6 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
                     ),
                   ),
                 ),
-              Positioned(
-                top: 10,
-                right: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.zoom_in_rounded, color: Colors.white, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        loc.isBangla ? 'জুম সমর্থিত' : 'Pinch to Zoom',
-                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ],
           ),
           if (photos.length > 1)
@@ -944,7 +930,8 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
               ),
               _buildPill(
                 icon: Icons.person_pin_circle_outlined,
-                label: '${loc.t('reported_by_citizen')}: ${report.reportedBy}',
+                label:
+                    '${loc.t('reported_by_citizen')}: ${report.reportedBy == 'You' && loc.isBangla ? 'আপনি' : report.reportedBy}',
                 color: AppTheme.obsidianBlack,
               ),
             ],
@@ -1052,7 +1039,9 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
                 child: _buildMetricItem(
                   title: loc.t('estimated_area'),
                   value: hasArea
-                      ? '${report.damageAreaSqM!.toStringAsFixed(2)} m²'
+                      ? (loc.isBangla
+                          ? '${loc.toBengaliDigits(report.damageAreaSqM!.toStringAsFixed(2))} বর্গমি'
+                          : '${report.damageAreaSqM!.toStringAsFixed(2)} m²')
                       : (loc.isBangla ? 'সাধারণ' : 'Moderate'),
                   icon: Icons.crop_square_rounded,
                 ),
@@ -1062,7 +1051,9 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
                 child: _buildMetricItem(
                   title: loc.t('estimated_depth'),
                   value: hasDepth
-                      ? '${report.estimatedDepthCm!.toStringAsFixed(1)} cm'
+                      ? (loc.isBangla
+                          ? '${loc.toBengaliDigits(report.estimatedDepthCm!.toStringAsFixed(1))} সেমি'
+                          : '${report.estimatedDepthCm!.toStringAsFixed(1)} cm')
                       : (loc.isBangla ? 'হালকা' : 'Shallow'),
                   icon: Icons.vertical_align_bottom_rounded,
                 ),
@@ -1072,7 +1063,9 @@ class _HazardDetailScreenState extends State<HazardDetailScreen> {
                 child: _buildMetricItem(
                   title: loc.t('crack_width'),
                   value: hasWidth
-                      ? '${report.crackWidthMm!.toStringAsFixed(1)} mm'
+                      ? (loc.isBangla
+                          ? '${loc.toBengaliDigits(report.crackWidthMm!.toStringAsFixed(1))} মিমি'
+                          : '${report.crackWidthMm!.toStringAsFixed(1)} mm')
                       : (loc.isBangla ? 'স্বাভাবিক' : 'Medium'),
                   icon: Icons.line_weight_rounded,
                 ),

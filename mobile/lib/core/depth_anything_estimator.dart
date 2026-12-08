@@ -85,8 +85,8 @@ class DepthAnythingEstimator {
   static const String primaryModelPath =
       'assets/models/depth_anything_v2.tflite';
 
-  // Calibration factor K based on smartphone camera height (~1.2-1.6m) and downward pitch (~45 deg)
-  static const double calibrationK = 18.5;
+  /// Empirically chosen scale factor converting normalized [0..1] disparity drops to cm.
+  static const double normalizedK = 95.0;
 
   Interpreter? _interpreter;
   bool _isInitialized = false;
@@ -214,13 +214,18 @@ class DepthAnythingEstimator {
         _interpreter!.run(inputBuffer.buffer, outputBuffer.buffer);
       }
 
-      // 3. Compute min and max disparity for normalization and color rendering
+      // 3. Compute finite min and max disparity for normalization and color rendering
       double minVal = double.infinity;
       double maxVal = -double.infinity;
       for (int i = 0; i < outputBuffer.length; i++) {
         final v = outputBuffer[i];
+        if (!v.isFinite) continue;
         if (v < minVal) minVal = v;
         if (v > maxVal) maxVal = v;
+      }
+      if (!minVal.isFinite || !maxVal.isFinite) {
+        debugPrint('[DepthAnythingEstimator] Non-finite model output.');
+        return null;
       }
       final double range =
           (maxVal - minVal) > 1e-5 ? (maxVal - minVal) : 1.0;
@@ -286,28 +291,53 @@ class DepthAnythingEstimator {
     }
   }
 
-  /// Backward-compatible wrapper returning `Map<Rect, double>`
-  Future<Map<Rect, double>> estimatePotholeDepths({
-    required File imageFile,
-    required List<Rect> potholeBoxes,
-    String? reportId,
-  }) async {
-    final result = await analyzePotholes(
-      imageFile: imageFile,
-      potholeBoxes: potholeBoxes,
-      reportId: reportId,
-    );
-    return result?.depths ?? {};
-  }
+  /// Analyzes a single pothole normalized bounding box on a raw depth disparity buffer.
+  @visibleForTesting
+  PotholeDepthAnalysis calculatePotholeDepthAnalysisForTest(
+    Float32List depthMap,
+    Rect box,
+    double globalMin,
+    double globalRange,
+  ) =>
+      _calculatePotholeDepthAnalysis(depthMap, box, globalMin, globalRange);
+
+  /// Renders a PNG heatmap from a raw depth disparity buffer (exposed for unit tests).
+  @visibleForTesting
+  static Uint8List? renderHeatmapBytesForTest(
+    Float32List depthMap, {
+    int width = 518,
+    int height = 518,
+  }) =>
+      _renderHeatmapWorker(
+        _HeatmapRenderParams(
+          depthMap: depthMap,
+          width: width,
+          height: height,
+          minVal: 0.0,
+          range: 1.0,
+        ),
+      );
 
   /// Upgraded geometric analysis: cancels camera pitch via row-wise rim interpolation
   /// and finds true cavity floor using percentile filtering instead of box averaging.
   PotholeDepthAnalysis _calculatePotholeDepthAnalysis(
-      Float32List depthMap,
-      Rect box,
-      double globalMin,
-      double globalRange,
-      ) {
+    Float32List depthMap,
+    Rect box,
+    double globalMin,
+    double globalRange,
+  ) {
+    final safeRange = globalRange > 1e-5 ? globalRange : 1.0;
+    if (depthMap.length < _inputWidth * _inputHeight) {
+      return PotholeDepthAnalysis(
+        box: box,
+        depthCm: 0.0,
+        roadRimLevel: 0.5,
+        cavityFloor: 0.5,
+        relativeDropPercent: 0.0,
+        severity: 'Shallow',
+        recommendedAction: 'Insufficient depth buffer data.',
+      );
+    }
     final int x1 = (box.left * _inputWidth).clamp(0, _inputWidth - 1).toInt();
     final int y1 = (box.top * _inputHeight).clamp(0, _inputHeight - 1).toInt();
     final int x2 = (box.right * _inputWidth).clamp(0, _inputWidth - 1).toInt();
@@ -331,6 +361,24 @@ class DepthAnythingEstimator {
     final int rx1 = math.max(0, x1 - margin);
     final int rx2 = math.min(_inputWidth - 1, x2 + margin);
 
+    // Fallback vertical rim reference if box touches both horizontal frame edges
+    double fallbackTopBottomRim = 0.0;
+    int fallbackRimCount = 0;
+    final int ry1 = math.max(0, y1 - margin);
+    final int ry2 = math.min(_inputHeight - 1, y2 + margin);
+    for (int y in [for (int r = ry1; r < y1; r++) r, for (int r = y2 + 1; r <= ry2; r++) r]) {
+      final int rowOffset = y * _inputWidth;
+      for (int x = x1; x <= x2; x += 2) {
+        final raw = depthMap[rowOffset + x];
+        if (!raw.isFinite) continue;
+        fallbackTopBottomRim += (raw - globalMin) / safeRange;
+        fallbackRimCount++;
+      }
+    }
+    final double? verticalFallbackRim = fallbackRimCount > 0
+        ? (fallbackTopBottomRim / fallbackRimCount)
+        : null;
+
     List<double> residuals = [];
     double rimSum = 0.0;
     int validRows = 0;
@@ -344,36 +392,45 @@ class DepthAnythingEstimator {
       int rowRimCount = 0;
 
       for (int x = rx1; x < x1; x++) {
-        rowRimSum += (depthMap[rowOffset + x] - globalMin) / globalRange;
+        final raw = depthMap[rowOffset + x];
+        if (!raw.isFinite) continue;
+        rowRimSum += (raw - globalMin) / safeRange;
         rowRimCount++;
       }
       for (int x = x2 + 1; x <= rx2; x++) {
-        rowRimSum += (depthMap[rowOffset + x] - globalMin) / globalRange;
+        final raw = depthMap[rowOffset + x];
+        if (!raw.isFinite) continue;
+        rowRimSum += (raw - globalMin) / safeRange;
         rowRimCount++;
       }
 
-      if (rowRimCount == 0) continue;
-      final double expectedRoadDisparity = rowRimSum / rowRimCount;
+      double expectedRoadDisparity;
+      if (rowRimCount > 0) {
+        expectedRoadDisparity = rowRimSum / rowRimCount;
+      } else if (verticalFallbackRim != null) {
+        expectedRoadDisparity = verticalFallbackRim;
+      } else {
+        continue;
+      }
       rimSum += expectedRoadDisparity;
       validRows++;
 
       // 2. Focus on the inner 70% of the box width to ignore flat bounding-box corners
       final int innerPad = (bw * 0.15).round();
       for (int x = x1 + innerPad; x <= x2 - innerPad; x++) {
-        final double normVal = (depthMap[rowOffset + x] - globalMin) / globalRange;
-        // In disparity (inverse depth), road rim is closer (higher) than cavity floor (lower).
-        // A positive drop means the pixel is recessed deeper than the surrounding road row.
-        final double drop = expectedRoadDisparity - normVal;
-        if (drop > 0) {
-          residuals.add(drop);
-        }
+        final raw = depthMap[rowOffset + x];
+        if (!raw.isFinite) continue;
+        final double normVal = (raw - globalMin) / safeRange;
+        // Include non-positive samples at 0.0 so minor sensor jitter on flat roads doesn't inflate 85th pct
+        final double drop = math.max(0.0, expectedRoadDisparity - normVal);
+        residuals.add(drop);
       }
     }
 
     if (residuals.isEmpty || validRows == 0) {
       return PotholeDepthAnalysis(
         box: box,
-        depthCm: 2.5,
+        depthCm: 0.0,
         roadRimLevel: 0.5,
         cavityFloor: 0.5,
         relativeDropPercent: 0.0,
@@ -388,14 +445,24 @@ class DepthAnythingEstimator {
     final double dip = residuals[p85Index];
 
     final double rimMean = rimSum / validRows;
+    if (dip <= 0.005) {
+      return PotholeDepthAnalysis(
+        box: box,
+        depthCm: 0.0,
+        roadRimLevel: double.parse(rimMean.toStringAsFixed(2)),
+        cavityFloor: double.parse(rimMean.toStringAsFixed(2)),
+        relativeDropPercent: 0.0,
+        severity: 'Shallow',
+        recommendedAction: 'Surface anomaly with negligible vertical drop.',
+      );
+    }
+
     final double cavityFloor = (rimMean - dip).clamp(0.0, 1.0);
 
     // 4. Perspective distance compensation: potholes higher up in the frame (smaller box.bottom)
     // are further away and appear compressed in disparity space.
     final double perspectiveScale = (1.3 - (box.bottom * 0.5)).clamp(0.8, 1.4);
 
-    // Adjusted calibrationK for normalized [0..1] disparity drops (typically ~85.0 - 110.0)
-    const double normalizedK = 95.0;
     final double rawDepthCm = (dip * normalizedK * perspectiveScale).clamp(2.5, 25.0);
     final double depthCm = double.parse(rawDepthCm.toStringAsFixed(1));
 
@@ -535,24 +602,33 @@ class _HeatmapRenderParams {
 
 Uint8List? _renderHeatmapWorker(_HeatmapRenderParams params) {
   try {
+    final depthMap = params.depthMap;
+    if (depthMap.isEmpty || params.width <= 0 || params.height <= 0) {
+      return null;
+    }
+    if (depthMap.length < params.width * params.height) return null;
+
     final step = params.width > 300 ? 2 : 1;
     final outW = params.width ~/ step;
     final outH = params.height ~/ step;
+    if (outW <= 0 || outH <= 0) return null;
 
     final depthImg = img.Image(width: outW, height: outH);
-    final depthMap = params.depthMap;
     final origW = params.width;
 
-    // Fast 2nd to 98th percentile contrast stretching (matches Python numpy.percentile)
+    // Fast 2nd to 98th percentile contrast stretching over finite values
     final int sampleSize = math.min(depthMap.length, 2500);
-    final int sampleInterval = depthMap.length ~/ sampleSize;
-    final samples = Float32List(sampleSize);
-    for (int i = 0; i < sampleSize; i++) {
-      samples[i] = depthMap[i * sampleInterval];
+    final int sampleInterval = math.max(1, depthMap.length ~/ sampleSize);
+    final samplesList = <double>[];
+    for (int i = 0; i < depthMap.length && samplesList.length < sampleSize; i += sampleInterval) {
+      final s = depthMap[i];
+      if (s.isFinite) samplesList.add(s);
     }
-    samples.sort();
-    final double robustMin = samples[(sampleSize * 0.02).toInt()];
-    final double robustMax = samples[(sampleSize * 0.98).toInt()];
+    if (samplesList.isEmpty) return null;
+    samplesList.sort();
+    final double robustMin = samplesList[(samplesList.length * 0.02).toInt()];
+    final double robustMax =
+        samplesList[math.min(samplesList.length - 1, (samplesList.length * 0.98).toInt())];
     final double robustRange =
         (robustMax - robustMin) > 1e-4 ? (robustMax - robustMin) : 1.0;
 
@@ -561,7 +637,8 @@ Uint8List? _renderHeatmapWorker(_HeatmapRenderParams params) {
       final rowOffset = srcY * origW;
       for (int x = 0; x < outW; x++) {
         final srcX = x * step;
-        final val = depthMap[rowOffset + srcX];
+        final rawVal = depthMap[rowOffset + srcX];
+        final val = rawVal.isFinite ? rawVal : robustMin;
         final double t = ((val - robustMin) / robustRange).clamp(0.0, 1.0);
         final int lutIndex = (t * 255.0).round().clamp(0, 255);
         final int color = _infernoLut[lutIndex];

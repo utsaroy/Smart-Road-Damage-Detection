@@ -1,10 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:amar_path/core/auth_service.dart';
+import 'package:amar_path/core/database_service.dart';
 import 'package:amar_path/core/models.dart';
 import 'package:amar_path/core/sync_service.dart';
 import 'package:amar_path/core/report_repository.dart';
 
 void main() {
+  setUpAll(() {
+    DatabaseService.enableInMemoryForTest();
+  });
+
+  tearDownAll(() {
+    ReportRepository.instance.disposeTimersForTest();
+  });
+
   group('Database & Model Serialization Tests', () {
     test('DamageReport toDatabaseMap and fromMap round-trip', () {
       final now = DateTime.now();
@@ -301,6 +311,130 @@ void main() {
       expect(restored.id, 'HZD-001');
       expect(restored.title, 'Critical Pothole');
       expect(restored.isActive, true);
+    });
+
+    test('ReportRepository.updateReport syncs alert active state and voteResolveHazard preserves active repair status', () async {
+      final repo = ReportRepository.instance;
+      repo.clearAllReports();
+
+      final underRepair = DamageReport(
+        id: 'rep-work-1',
+        damageType: 'Potholes',
+        severity: 'High',
+        latitude: 23.8103,
+        longitude: 90.4125,
+        address: 'Banani Road 11',
+        timestamp: DateTime.now(),
+        status: 'under_repair',
+        confidenceScore: 0.90,
+        reportedBy: 'Community',
+      );
+      await repo.addReport(underRepair);
+      expect(DamageReport.isActiveRepairWorkStatus(underRepair.status), true);
+      expect(underRepair.isPendingResolution, false);
+
+      final voted = await repo.voteResolveHazard(
+        'rep-work-1',
+        userId: 'citizen-voter-1',
+        syncRemote: false,
+      );
+      expect(voted, true);
+      expect(repo.getReportById('rep-work-1')!.status, 'under_repair');
+
+      // Closing the report remotely/locally should deactivate its HZD-<id> alert
+      await repo.updateReport(
+        repo.getReportById('rep-work-1')!.copyWith(status: 'verified_repaired'),
+      );
+      final alert = repo.alerts.firstWhere((a) => a.id == 'HZD-rep-work-1');
+      expect(alert.isActive, false);
+
+      repo.clearAllReports();
+    });
+
+    test('SyncService parent-first ordering, voter union merge, and signature coverage', () {
+      final t1 = DateTime.utc(2026, 12, 1, 10, 0);
+      final t2 = DateTime.utc(2026, 12, 1, 10, 5);
+      final child = DamageReport(
+        id: 'child-1',
+        parentReportId: 'parent-1',
+        damageType: 'Potholes',
+        severity: 'High',
+        latitude: 23.81,
+        longitude: 90.41,
+        address: 'Dhaka',
+        timestamp: t1,
+        status: 'pending',
+        confidenceScore: 0.88,
+        reportedBy: 'You',
+        upvotedUserIds: const ['u-local'],
+        resolveVotedUserIds: const ['r-local'],
+        galleryPhotos: const ['/local/un-uploaded.jpg'],
+      );
+      final parent = DamageReport(
+        id: 'parent-1',
+        damageType: 'Potholes',
+        severity: 'High',
+        latitude: 23.81,
+        longitude: 90.41,
+        address: 'Dhaka',
+        timestamp: t2,
+        status: 'pending',
+        confidenceScore: 0.92,
+        reportedBy: 'You',
+      );
+
+      final sorted = SyncService.sortPendingReportsForTest([child, parent]);
+      expect(sorted.map((r) => r.id).toList(), ['parent-1', 'child-1']);
+
+      final remoteUpdate = child.copyWith(
+        status: 'assigned',
+        upvotedUserIds: const ['u-remote'],
+        resolveVotedUserIds: const ['r-remote'],
+        verificationCount: 2,
+        resolveVotesCount: 2,
+        galleryPhotos: const ['https://example.com/remote.jpg'],
+        isFalseDetection: false,
+      );
+
+      final merged =
+          SyncService.instance.mergeRemoteReportForTest(child, remoteUpdate)!;
+      expect(merged.status, 'assigned');
+      expect(merged.upvotedUserIds.toSet(), {'u-local', 'u-remote'});
+      expect(merged.resolveVotedUserIds.toSet(), {'r-local', 'r-remote'});
+      expect(
+        merged.galleryPhotos,
+        ['https://example.com/remote.jpg', '/local/un-uploaded.jpg'],
+      );
+
+      final sigBase = SyncService.instance.computeSyncSignatureForTest(merged);
+      final sigFalse = SyncService.instance.computeSyncSignatureForTest(
+        merged.copyWith(isFalseDetection: true),
+      );
+      expect(sigFalse, isNot(sigBase));
+    });
+
+    test('AuthService.signOut triggers ReportRepository session cleanup', () async {
+      final repo = ReportRepository.instance;
+      repo.clearAllReports();
+
+      await repo.addReport(DamageReport(
+        id: 'signout-local-1',
+        damageType: 'Potholes',
+        severity: 'Medium',
+        latitude: 23.81,
+        longitude: 90.41,
+        address: 'Dhaka',
+        timestamp: DateTime.now(),
+        status: 'detected',
+        confidenceScore: 0.8,
+        reportedBy: 'You',
+      ));
+      expect(repo.reports.length, 1);
+
+      await AuthService.instance.signOut();
+      expect(repo.reports, isEmpty);
+      expect(repo.alerts, isEmpty);
+      expect(repo.stats.kmCovered, 0.0);
     });
   });
 }

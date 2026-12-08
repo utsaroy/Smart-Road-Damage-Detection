@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:amar_path/screens/profile_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,8 +9,9 @@ import '../core/sync_service.dart';
 import '../core/locale_service.dart';
 import '../widgets/jelly_badge.dart';
 import '../widgets/report_image.dart';
-// Migrated to HazardDetailScreen
 import 'hazard_detail_screen.dart';
+
+enum _CaptureSortMode { recentFirst, highestSeverity, oldestFirst }
 
 /// Captures screen — lists all damage capture history and detailed inspection views.
 class CapturesScreen extends StatefulWidget {
@@ -25,6 +24,7 @@ class CapturesScreen extends StatefulWidget {
 class _CapturesScreenState extends State<CapturesScreen> {
   String _selectedFilter = 'All';
   String _searchQuery = '';
+  _CaptureSortMode _sortMode = _CaptureSortMode.recentFirst;
   final TextEditingController _searchController = TextEditingController();
 
   final List<String> _filters = [
@@ -113,17 +113,25 @@ class _CapturesScreenState extends State<CapturesScreen> {
                             GestureDetector(
                               onTap: () async {
                                 HapticFeedback.lightImpact();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      loc.isBangla
-                                          ? 'ক্লাউডের সাথে ক্যাপচার সিঙ্ক হচ্ছে...'
-                                          : 'Syncing captures with cloud...',
+                                ScaffoldMessenger.of(context)
+                                  ..hideCurrentSnackBar()
+                                  ..showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        loc.isBangla
+                                            ? 'ক্লাউডের সাথে ক্যাপচার সিঙ্ক হচ্ছে...'
+                                            : 'Syncing captures with cloud...',
+                                      ),
+                                      duration: const Duration(milliseconds: 1200),
+                                      margin: const EdgeInsets.fromLTRB(
+                                        16,
+                                        0,
+                                        16,
+                                        92,
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
                                     ),
-                                    duration: const Duration(milliseconds: 1200),
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
+                                  );
                                 await SyncService.instance.syncNow();
                               },
                               child: Container(
@@ -323,23 +331,43 @@ class _CapturesScreenState extends State<CapturesScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.swap_vert_rounded,
-                            size: 14,
-                            color: AppTheme.textMuted,
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _sortMode = _CaptureSortMode.values[
+                                (_sortMode.index + 1) %
+                                    _CaptureSortMode.values.length];
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
                           ),
-                          const SizedBox(width: 3),
-                          Text(
-                            loc.isBangla ? 'সর্বশেষ প্রথম' : 'Recent first',
-                            style: const TextStyle(
-                              color: AppTheme.textMuted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.chipBackground,
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                        ],
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.swap_vert_rounded,
+                                size: 14,
+                                color: AppTheme.textSecondary,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                _sortLabel(loc),
+                                style: const TextStyle(
+                                  color: AppTheme.textSecondary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -415,8 +443,32 @@ class _CapturesScreenState extends State<CapturesScreen> {
     );
   }
 
+  String _sortLabel(LocaleService loc) {
+    switch (_sortMode) {
+      case _CaptureSortMode.recentFirst:
+        return loc.isBangla ? 'সর্বশেষ প্রথম' : 'Recent first';
+      case _CaptureSortMode.highestSeverity:
+        return loc.isBangla ? 'গুরুত্ব অনুযায়ী' : 'Severity';
+      case _CaptureSortMode.oldestFirst:
+        return loc.isBangla ? 'পুরাতন প্রথম' : 'Oldest first';
+    }
+  }
+
+  static int _severityRank(String sev) {
+    switch (sev.trim().toLowerCase()) {
+      case 'critical':
+        return 4;
+      case 'high':
+        return 3;
+      case 'medium':
+        return 2;
+      default:
+        return 1;
+    }
+  }
+
   List<DamageReport> _getFilteredReports(List<DamageReport> all) {
-    return all.where((r) {
+    final filtered = all.where((r) {
       final s = r.status.trim().toLowerCase();
       final bool matchesFilter;
       switch (_selectedFilter.toLowerCase()) {
@@ -424,7 +476,8 @@ class _CapturesScreenState extends State<CapturesScreen> {
           matchesFilter = true;
           break;
         case 'detected':
-          matchesFilter = s == 'detected' || s == 'pending';
+          matchesFilter = (s == 'detected' || s == 'pending') &&
+              !r.isPendingResolution;
           break;
         case 'processing':
           matchesFilter = s == 'processing' ||
@@ -433,10 +486,10 @@ class _CapturesScreenState extends State<CapturesScreen> {
               s == 'rework_required';
           break;
         case 'pending':
-          matchesFilter = s == 'pending' ||
-              s == 'pending_resolution' ||
-              s == 'repair_submitted' ||
-              r.isPendingResolution;
+          matchesFilter = !DamageReport.isActiveRepairWorkStatus(s) &&
+              (s == 'pending_resolution' ||
+                  s == 'repair_submitted' ||
+                  r.isPendingResolution);
           break;
         case 'resolved':
           matchesFilter = r.isResolved;
@@ -453,6 +506,21 @@ class _CapturesScreenState extends State<CapturesScreen> {
 
       return matchesFilter && matchesQuery;
     }).toList();
+
+    filtered.sort((a, b) {
+      switch (_sortMode) {
+        case _CaptureSortMode.recentFirst:
+          return b.timestamp.compareTo(a.timestamp);
+        case _CaptureSortMode.oldestFirst:
+          return a.timestamp.compareTo(b.timestamp);
+        case _CaptureSortMode.highestSeverity:
+          final cmp =
+              _severityRank(b.severity).compareTo(_severityRank(a.severity));
+          return cmp != 0 ? cmp : b.timestamp.compareTo(a.timestamp);
+      }
+    });
+
+    return filtered;
   }
 
   String _formatTimeAgo(DateTime dt, [LocaleService? loc]) {
@@ -479,10 +547,7 @@ class _CapturesScreenState extends State<CapturesScreen> {
   Widget _buildReportCard(DamageReport report) {
     final loc = LocaleService.instance;
     final severityColor = AppTheme.getSeverityColor(report.severity);
-    final hasPhoto = report.imagePath != null &&
-        report.imagePath!.isNotEmpty &&
-        (report.imagePath!.startsWith('http') ||
-            File(report.imagePath!).existsSync());
+    final hasPhoto = report.imagePath != null && report.imagePath!.isNotEmpty;
     final timeStr = _formatTimeAgo(report.timestamp, loc);
 
     final isGpsOrUnavailable =
@@ -723,7 +788,17 @@ class _CapturesScreenState extends State<CapturesScreen> {
             ),
 
             const SizedBox(width: 6),
-            // Right: Chevron '>'
+            IconButton(
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                color: AppTheme.textMuted,
+                size: 19,
+              ),
+              tooltip: loc.t('delete_report'),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              padding: EdgeInsets.zero,
+              onPressed: () => _confirmDeleteReport(report, loc),
+            ),
             const Icon(
               Icons.chevron_right_rounded,
               color: AppTheme.textMuted,
@@ -735,7 +810,55 @@ class _CapturesScreenState extends State<CapturesScreen> {
     );
   }
 
-  // Note: Detail sheet is provided by showReportDetailSheet in hazard_detail_sheet.dart
+  Future<void> _confirmDeleteReport(
+    DamageReport report,
+    LocaleService loc,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(loc.t('delete_report')),
+        content: Text(
+          loc.isBangla
+              ? 'আপনি কি এই রিপোর্টটি স্থায়ীভাবে মুছে ফেলতে চান?'
+              : 'Remove this hazard report from your saved history?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(loc.isBangla ? 'বাতিল' : 'Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              loc.t('delete_report'),
+              style: const TextStyle(color: AppTheme.severityCritical),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ReportRepository.instance.deleteReport(
+        report.id,
+        deleteRemoteIfOwned: true,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                loc.isBangla ? 'রিপোর্ট মুছে ফেলা হয়েছে' : 'Report deleted',
+              ),
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 92),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      }
+    }
+  }
+
   void _showReportDetailModal(DamageReport report) {
     Navigator.of(context).push(
       MaterialPageRoute(

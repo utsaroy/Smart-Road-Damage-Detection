@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:amar_path/core/auth_service.dart';
+import 'package:amar_path/core/database_service.dart';
 import 'package:amar_path/core/locale_service.dart';
+import 'package:amar_path/core/theme.dart';
 import 'package:amar_path/screens/login_screen.dart';
 import 'package:amar_path/screens/signup_screen.dart';
 import 'package:amar_path/widgets/brand_logo_badge.dart';
@@ -12,6 +14,7 @@ import 'package:amar_path/widgets/language_toggle_pill.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  DatabaseService.enableInMemoryForTest();
 
   group('LocaleService & Translations Tests', () {
     test('Default locale is English with Sorok Surokkha app name', () async {
@@ -175,6 +178,31 @@ void main() {
         LocaleService.instance.t('auth_err_invalid_credentials'),
         'Incorrect email or password.',
       );
+    });
+
+    test('LocaleService handles non-finite distances, extended damage labels, and AppTheme plural types', () async {
+      final locale = LocaleService.instance;
+      await locale.setLocale(LocaleService.localeEn);
+      expect(locale.formatDistance(double.nan), 'Nearby');
+      expect(locale.formatDistance(double.infinity), 'Nearby');
+
+      await locale.setLocale(LocaleService.localeBn);
+      expect(locale.formatDistance(double.nan), 'কাছাকাছি');
+      expect(locale.translateDamageType('Multiple Hazards'), 'একাধিক রাস্তার ক্ষতি');
+      expect(locale.translateDamageType('Manhole Defect'), 'ম্যানহোল ত্রুটি');
+      expect(locale.translateDamageType('Rutting'), 'চাকার দাগে দেবে যাওয়া');
+      expect(locale.t('language_switched_bn'), 'ভাষা পরিবর্তন করা হয়েছে: বাংলা');
+      expect(locale.t('language_switched_en'), 'Language switched to English');
+
+      expect(
+        AppTheme.getDamageTypeColor('Potholes'),
+        AppTheme.pothole,
+      );
+      expect(
+        AppTheme.getDamageTypeIcon('Multiple Hazards'),
+        Icons.warning_amber_rounded,
+      );
+      await locale.setLocale(LocaleService.localeEn);
     });
   });
 }

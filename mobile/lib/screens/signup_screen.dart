@@ -41,21 +41,27 @@ class _SignUpScreenState extends State<SignUpScreen> {
     });
 
     try {
-      await AuthService.instance.signUp(
+      final hasActiveSession = await AuthService.instance.signUp(
         email: _emailController.text,
         password: _passwordController.text,
         fullName: _nameController.text,
       );
 
       if (mounted) {
+        final loc = LocaleService.instance;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(LocaleService.instance.t('signup_success')),
+            content: Text(
+              hasActiveSession
+                  ? loc.t('signup_success')
+                  : (loc.isBangla
+                      ? 'অ্যাকাউন্ট তৈরি হয়েছে! লগইন করার আগে আপনার ইমেইল ভেরিফাই করুন।'
+                      : 'Account created! Please check your email to confirm before signing in.'),
+            ),
             backgroundColor: AppTheme.accentCyan,
             behavior: SnackBarBehavior.floating,
           ),
         );
-        // Return to login or proceed
         Navigator.of(context).pop();
       }
     } catch (e) {

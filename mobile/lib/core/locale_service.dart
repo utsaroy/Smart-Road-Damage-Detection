@@ -82,7 +82,7 @@ class LocaleService extends ChangeNotifier {
 
   /// Format distance dynamically in English or Bangla
   String formatDistance(double meters) {
-    if (meters <= 0) {
+    if (!meters.isFinite || meters <= 0) {
       return isBangla ? 'কাছাকাছি' : 'Nearby';
     }
     if (meters < 1000) {
@@ -121,6 +121,9 @@ class LocaleService extends ChangeNotifier {
     if (!isBangla) return type;
     final lower = type.trim().toLowerCase();
 
+    if (lower.contains('multiple')) {
+      return 'একাধিক রাস্তার ক্ষতি';
+    }
     if (lower.contains('pothole')) {
       if (lower.contains('cluster')) {
         return 'গর্তের স্তূপ (একাধিক ক্ষতি)';
@@ -128,13 +131,31 @@ class LocaleService extends ChangeNotifier {
       return 'রাস্তার গর্ত';
     }
     if (lower.contains('longitudinal')) {
-      return 'লম্বালম্বি ফাটল';
+      return lower.contains('cluster')
+          ? 'লম্বালম্বি ফাটল (একাধিক)'
+          : 'লম্বালম্বি ফাটল';
     }
     if (lower.contains('transverse')) {
-      return 'আড়াআড়ি ফাটল';
+      return lower.contains('cluster')
+          ? 'আড়াআড়ি ফাটল (একাধিক)'
+          : 'আড়াআড়ি ফাটল';
     }
     if (lower.contains('alligator')) {
-      return 'জালিকাকার ফাটল';
+      return lower.contains('cluster')
+          ? 'জালিকাকার ফাটল (একাধিক)'
+          : 'জালিকাকার ফাটল';
+    }
+    if (lower.contains('manhole')) {
+      return 'ম্যানহোল ত্রুটি';
+    }
+    if (lower.contains('rutting')) {
+      return 'চাকার দাগে দেবে যাওয়া';
+    }
+    if (lower.contains('ravelling')) {
+      return 'পাথর উঠে যাওয়া';
+    }
+    if (lower.contains('depression')) {
+      return 'রাস্তা দেবে যাওয়া';
     }
     if (lower.contains('crack')) {
       return 'রাস্তার ফাটল';
@@ -385,8 +406,8 @@ class LocaleService extends ChangeNotifier {
     // Header & Language Toggle
     'switch_to_bangla': 'বাংলা',
     'switch_to_english': 'English',
-    'language_switched_bn': 'ভাষা বাংলায় পরিবর্তন করা হয়েছে',
-    'language_switched_en': 'ভাষা ইংরেজিতে পরিবর্তন করা হয়েছে',
+    'language_switched_bn': 'ভাষা পরিবর্তন করা হয়েছে: বাংলা',
+    'language_switched_en': 'Language switched to English',
     'syncing_with_cloud': 'ক্লাউডের সাথে ঝুঁকি সিঙ্ক করা হচ্ছে...',
     'sync_complete': 'ক্লাউড সিঙ্ক সম্পন্ন',
 

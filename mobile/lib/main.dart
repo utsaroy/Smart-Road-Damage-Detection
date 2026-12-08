@@ -16,6 +16,11 @@ import 'screens/home_screen.dart';
 import 'screens/captures_screen.dart';
 import 'screens/camera_capture_screen.dart';
 
+/// Shared root SnackBar messenger so floating toasts from inner tabs
+/// always render above the MainShell bottom navigation dock.
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
@@ -57,6 +62,7 @@ class SmartRoadApp extends StatelessWidget {
       builder: (context, _) {
         final isBangla = LocaleService.instance.isBangla;
         return MaterialApp(
+          scaffoldMessengerKey: rootScaffoldMessengerKey,
           title: LocaleService.instance.appName,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.getTheme(isBangla: isBangla),
@@ -116,8 +122,6 @@ class _MainShellState extends State<MainShell> {
                           index: 0,
                           label: locale.t('nav_home'),
                           icon: Icons.home_outlined,
-                          activeIcon: Icons.home_rounded,
-                          activeGradient: AppTheme.jellyBlue,
                         ),
                       ),
 
@@ -143,7 +147,8 @@ class _MainShellState extends State<MainShell> {
 
                               if (result != null) {
                                 final outcome = result.saveOutcome;
-                                if (outcome == DetectionSaveOutcome.votedResolve) {
+                                if (outcome == DetectionSaveOutcome.votedResolve ||
+                                    outcome == DetectionSaveOutcome.error) {
                                   return;
                                 }
 
@@ -151,7 +156,9 @@ class _MainShellState extends State<MainShell> {
                                   // Switch to Saved (Captures) tab so user sees their new capture immediately
                                   setState(() => _currentIndex = 1);
                                 } else if (outcome ==
-                                    DetectionSaveOutcome.verifiedExisting) {
+                                        DetectionSaveOutcome.verifiedExisting ||
+                                    outcome ==
+                                        DetectionSaveOutcome.alreadyVerified) {
                                   final parentId = result.report.parentReportId;
                                   final parentInSaved = parentId != null &&
                                       ReportRepository.instance.savedCaptures
@@ -169,6 +176,8 @@ class _MainShellState extends State<MainShell> {
                                         'clear road';
                                 final isVerified =
                                     outcome == DetectionSaveOutcome.verifiedExisting;
+                                final isAlreadyVerified =
+                                    outcome == DetectionSaveOutcome.alreadyVerified;
 
                                 final damageDesc = locale
                                     .translateDamageType(result.report.damageType);
@@ -180,7 +189,9 @@ class _MainShellState extends State<MainShell> {
                                     content: Row(
                                       children: [
                                         Icon(
-                                          isNoDamage || isVerified
+                                          isNoDamage ||
+                                                  isVerified ||
+                                                  isAlreadyVerified
                                               ? Icons.check_circle_outline
                                               : Icons.warning_amber_rounded,
                                           color: Colors.white,
@@ -189,7 +200,11 @@ class _MainShellState extends State<MainShell> {
                                         const SizedBox(width: 10),
                                         Expanded(
                                           child: Text(
-                                            isVerified
+                                            isAlreadyVerified
+                                                ? (locale.isBangla
+                                                    ? 'এই ক্ষতিটি আপনি আগেই যাচাই করেছেন'
+                                                    : 'Already verified by you')
+                                                : isVerified
                                                 ? locale.t('verification_merged')
                                                 : isNoDamage
                                                 ? (locale.isBangla
@@ -205,7 +220,9 @@ class _MainShellState extends State<MainShell> {
                                         ),
                                       ],
                                     ),
-                                    backgroundColor: isNoDamage || isVerified
+                                    backgroundColor: isNoDamage ||
+                                            isVerified ||
+                                            isAlreadyVerified
                                         ? AppTheme.severityLow
                                         : AppTheme.severityHigh,
                                     behavior: SnackBarBehavior.floating,
@@ -246,8 +263,6 @@ class _MainShellState extends State<MainShell> {
                           index: 1,
                           label: locale.t('nav_saved'),
                           icon: Icons.history,
-                          activeIcon: Icons.history,
-                          activeGradient: AppTheme.jellyBlue,
                         ),
                       ),
                     ],
@@ -265,8 +280,6 @@ class _MainShellState extends State<MainShell> {
     required int index,
     required String label,
     required IconData icon,
-    required IconData activeIcon,
-    required LinearGradient activeGradient,
   }) {
     final isActive = _currentIndex == index;
 

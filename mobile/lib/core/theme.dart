@@ -66,13 +66,13 @@ class AppTheme {
   static const Color electricViolet = jellyPurpleColor;
   static const Color accentIndigo = Color(0xFF6366F1);
 
-  // Backward-compatibility aliases for existing widgets
-  static const Color primaryDark = background;
-  static const Color surfaceDark = surfaceLight;
-  static const Color cardDark = cardLight;
-  static const Color borderDark = borderLight;
-  static const Color accentAmber = jellyPurpleColor;
-  static const Color accentOrange = obsidianBlack;
+  // High-contrast dark surface & accent colors for dark overlays / camera controls
+  static const Color primaryDark = Color(0xFF0B0D12);
+  static const Color surfaceDark = Color(0xFF111318);
+  static const Color cardDark = Color(0xFF1A1D24);
+  static const Color borderDark = Color(0xFF2C313C);
+  static const Color accentAmber = Color(0xFFF59E0B);
+  static const Color accentOrange = Color(0xFFF97316);
   static const Color aiLavender = jellyPurpleColor;
 
   // Typography
@@ -252,40 +252,40 @@ class AppTheme {
   }
 
   static Color getDamageTypeColor(String type) {
-    switch (type.toLowerCase()) {
-      case 'pothole':
-        return pothole;
-      case 'longitudinal crack':
-        return longitudinalCrack;
-      case 'transverse crack':
-        return transverseCrack;
-      case 'alligator crack':
-        return alligatorCrack;
-      case 'no damage detected':
-      case 'clear road':
-        return severityLow;
-      default:
-        return textMuted;
+    final lower = type.trim().toLowerCase();
+    if (lower.contains('pothole') || lower.contains('d40')) {
+      return pothole;
+    } else if (lower.contains('longitudinal') || lower.contains('d00')) {
+      return longitudinalCrack;
+    } else if (lower.contains('transverse') || lower.contains('d10')) {
+      return transverseCrack;
+    } else if (lower.contains('alligator') || lower.contains('d20')) {
+      return alligatorCrack;
+    } else if (lower.contains('multiple')) {
+      return severityCritical;
+    } else if (lower.contains('no damage') || lower.contains('clear road')) {
+      return severityLow;
     }
+    return textMuted;
   }
 
   static Color getDamageColor(String type) => getDamageTypeColor(type);
 
   static IconData getDamageTypeIcon(String type) {
-    switch (type.toLowerCase()) {
-      case 'pothole':
-        return Icons.circle_outlined;
-      case 'longitudinal crack':
-        return Icons.horizontal_rule;
-      case 'transverse crack':
-        return Icons.more_vert;
-      case 'alligator crack':
-        return Icons.grid_on;
-      case 'no damage detected':
-      case 'clear road':
-        return Icons.check_circle_outline;
-      default:
-        return Icons.help_outline;
+    final lower = type.trim().toLowerCase();
+    if (lower.contains('pothole') || lower.contains('d40')) {
+      return Icons.circle_outlined;
+    } else if (lower.contains('longitudinal') || lower.contains('d00')) {
+      return Icons.horizontal_rule;
+    } else if (lower.contains('transverse') || lower.contains('d10')) {
+      return Icons.more_vert;
+    } else if (lower.contains('alligator') || lower.contains('d20')) {
+      return Icons.grid_on;
+    } else if (lower.contains('multiple')) {
+      return Icons.warning_amber_rounded;
+    } else if (lower.contains('no damage') || lower.contains('clear road')) {
+      return Icons.check_circle_outline;
     }
+    return Icons.help_outline;
   }
 }

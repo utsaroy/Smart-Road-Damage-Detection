@@ -4,9 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:tflite_flutter/tflite_flutter.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'report_repository.dart';
 
 /// Single detection bounding box returned by YOLO model
 class DetectionBox {
@@ -68,11 +65,10 @@ class TFLiteDetectionResult {
       detections.isNotEmpty ? detections.first : bestCandidate;
 }
 
-/// Metadata describing the currently active TFLite model architecture
+/// Metadata describing the bundled TFLite model architecture
 class ModelMetadata {
   final String name;
   final String path;
-  final bool isCustom;
   final int inputWidth;
   final int inputHeight;
   final bool isChannelsFirst;
@@ -85,7 +81,6 @@ class ModelMetadata {
   const ModelMetadata({
     required this.name,
     required this.path,
-    required this.isCustom,
     required this.inputWidth,
     required this.inputHeight,
     required this.isChannelsFirst,
@@ -107,59 +102,48 @@ class ModelMetadata {
   }
 }
 
-/// Response returned when importing/browsing a custom model
-class ModelLoadResult {
-  final bool success;
-  final String? errorMessage;
-  final ModelMetadata? modelInfo;
-
-  const ModelLoadResult({
-    required this.success,
-    this.errorMessage,
-    this.modelInfo,
-  });
-}
-
-/// Dynamic service managing YOLO on-device model lifecycle,
-/// supporting both bundled RTT_float32.tflite and user-browsed custom models.
+/// Service managing the bundled YOLO on-device model (`RTT_float32.tflite`).
 class TFLiteDetector extends ChangeNotifier {
   static final TFLiteDetector instance = TFLiteDetector._internal();
   TFLiteDetector._internal();
 
   static const String modelAssetPath = 'assets/models/RTT_float32.tflite';
+  static const int bundledModelSizeBytes = 44731432;
 
   Interpreter? _interpreter;
   bool _isInitialized = false;
   bool _isInitializing = false;
   String? _initError;
 
-  String _activeModelPath = modelAssetPath;
-  String _activeModelName = 'RTT_float32.tflite';
-  bool _isCustomModel = false;
+  final String _activeModelPath = modelAssetPath;
+  final String _activeModelName = 'RTT_float32.tflite';
 
-  // Dynamic input tensor properties
+  // Input tensor properties matching bundled RTT_float32.tflite
   int _inputWidth = 640;
   int _inputHeight = 640;
-  bool _isChannelsFirst = true;
+  bool _isChannelsFirst = false;
 
-  // Dynamic output tensor properties
+  // Output tensor properties matching bundled RTT_float32.tflite
   int _numAnchors = 8400;
-  int _numAttributes = 5;
-  int _numClasses = 1;
+  int _numAttributes = 8;
+  int _numClasses = 4;
   bool _isTransposed = false;
-  int _outputElementCount = 42000;
-  List<String> _classNames = const ['Pothole'];
-  int _fileSizeBytes = 0;
+  int _outputElementCount = 67200;
+  List<String> _classNames = const [
+    'Longitudinal Crack',
+    'Transverse Crack',
+    'Alligator Crack',
+    'Potholes',
+  ];
+  final int _fileSizeBytes = bundledModelSizeBytes;
 
   bool get isLoaded => _isInitialized && _interpreter != null;
   String? get initError => _initError;
   String get activeModelName => _activeModelName;
-  bool get isCustomModel => _isCustomModel;
 
   ModelMetadata get currentModelInfo => ModelMetadata(
         name: _activeModelName,
         path: _activeModelPath,
-        isCustom: _isCustomModel,
         inputWidth: _inputWidth,
         inputHeight: _inputHeight,
         isChannelsFirst: _isChannelsFirst,
@@ -186,22 +170,10 @@ class TFLiteDetector extends ChangeNotifier {
     try {
       final options = InterpreterOptions()..threads = 3;
 
-      if (_isCustomModel && File(_activeModelPath).existsSync()) {
-        debugPrint(
-            'TFLiteDetector: Loading custom model from $_activeModelPath...');
-        final file = File(_activeModelPath);
-        _interpreter = Interpreter.fromFile(file, options: options);
-        _fileSizeBytes = file.lengthSync();
-      } else {
-        debugPrint(
-            'TFLiteDetector: Initializing bundled model from $modelAssetPath...');
-        _interpreter =
-            await Interpreter.fromAsset(modelAssetPath, options: options);
-        _activeModelPath = modelAssetPath;
-        _activeModelName = 'RTT_float32.tflite';
-        _isCustomModel = false;
-        _fileSizeBytes = 0;
-      }
+      debugPrint(
+          'TFLiteDetector: Initializing bundled model from $modelAssetPath...');
+      _interpreter =
+          await Interpreter.fromAsset(modelAssetPath, options: options);
 
       _configureTensorsFromInterpreter();
 
@@ -344,93 +316,6 @@ class TFLiteDetector extends ChangeNotifier {
             : 'Damage Class ${i + 1}',
       );
     }
-  }
-
-  /// Browses and imports a custom user .tflite model from the filesystem
-  Future<ModelLoadResult> loadCustomModel(String sourcePath) async {
-    try {
-      final sourceFile = File(sourcePath);
-      if (!sourceFile.existsSync()) {
-        return ModelLoadResult(
-          success: false,
-          errorMessage: 'Selected file does not exist: $sourcePath',
-        );
-      }
-
-      // Copy to persistent application storage
-      final appDir = await getApplicationDocumentsDirectory();
-      final modelsDir = Directory(p.join(appDir.path, 'custom_models'));
-      if (!modelsDir.existsSync()) {
-        await modelsDir.create(recursive: true);
-      }
-
-      final fileName = p.basename(sourcePath);
-      final destPath = p.join(modelsDir.path, fileName);
-      await sourceFile.copy(destPath);
-      final destFile = File(destPath);
-
-      // Verify model can be loaded with LiteRT interpreter
-      final options = InterpreterOptions()..threads = 3;
-      final testInterpreter = Interpreter.fromFile(
-        destFile,
-        options: options,
-      );
-
-      final inputs = testInterpreter.getInputTensors();
-      final outputs = testInterpreter.getOutputTensors();
-
-      if (inputs.isEmpty || outputs.isEmpty) {
-        testInterpreter.close();
-        return const ModelLoadResult(
-          success: false,
-          errorMessage: 'Invalid TFLite model: Missing input or output tensors',
-        );
-      }
-
-      // Close previous interpreter safely
-      _interpreter?.close();
-      _interpreter = testInterpreter;
-
-      _activeModelPath = destPath;
-      _activeModelName = fileName;
-      _isCustomModel = true;
-      _fileSizeBytes = destFile.lengthSync();
-
-      _configureTensorsFromInterpreter();
-
-      _isInitialized = true;
-      _initError = null;
-
-      ReportRepository.instance.setAiModel('$_activeModelName (Custom YOLO)');
-      notifyListeners();
-
-      return ModelLoadResult(
-        success: true,
-        modelInfo: currentModelInfo,
-      );
-    } catch (e) {
-      debugPrint('Error loading custom model: $e');
-      return ModelLoadResult(
-        success: false,
-        errorMessage: 'Failed to initialize model: $e',
-      );
-    }
-  }
-
-  /// Reset active model back to bundled assets/models/RTT_float32.tflite
-  Future<void> resetToDefaultModel() async {
-    _interpreter?.close();
-    _interpreter = null;
-    _isInitialized = false;
-
-    _activeModelPath = modelAssetPath;
-    _activeModelName = 'RTT_float32.tflite';
-    _isCustomModel = false;
-    _fileSizeBytes = 0;
-
-    ReportRepository.instance.setAiModel('RTT_float32.tflite (YOLO On-Device)');
-    await initialize();
-    notifyListeners();
   }
 
   /// Run damage detection inference on an image file

@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:latlong2/latlong.dart';
 import 'package:amar_path/core/compass_service.dart';
+import 'package:amar_path/core/database_service.dart';
+import 'package:amar_path/core/depth_anything_estimator.dart';
 import 'package:amar_path/core/detection_service.dart';
+import 'package:amar_path/core/geo_tagger.dart';
 import 'package:amar_path/core/models.dart';
 import 'package:amar_path/core/report_repository.dart';
 
@@ -26,6 +29,14 @@ Uint8List _encodeCheckerboardPng({int brightness = 200, bool uniform = false}) {
 }
 
 void main() {
+  setUpAll(() {
+    DatabaseService.enableInMemoryForTest();
+  });
+
+  tearDownAll(() {
+    ReportRepository.instance.disposeTimersForTest();
+  });
+
   group('Roadmap Features Tests', () {
     test('estimateDefectMetrics computes area for potholes and width for cracks', () {
       final potholeMetrics = DetectionService.estimateDefectMetrics(const [
@@ -188,6 +199,68 @@ void main() {
       });
       expect(density.upazillaBn, 'ধানমন্ডি');
       expect(density.hazardDensityPerKm, 0.13);
+    });
+
+    test('GeoTagger.resolve enforces Bangladesh bounds and resolves Comilla/Sylhet/Chittagong accurately', () {
+      final outsideZero = GeoTagger.resolve(0.0, 0.0);
+      expect(outsideZero.division, 'Outside Bangladesh');
+
+      final outsideLondon = GeoTagger.resolve(51.5074, -0.1278);
+      expect(outsideLondon.division, 'Outside Bangladesh');
+
+      final comilla = GeoTagger.resolve(23.46, 91.18);
+      expect(comilla.district, 'Comilla');
+      expect(comilla.upazilla, 'Comilla Adarsha Sadar');
+
+      final sylhet = GeoTagger.resolve(24.89, 91.87);
+      expect(sylhet.division, 'Sylhet');
+
+      final ctg = GeoTagger.resolve(22.35, 91.83);
+      expect(ctg.division, 'Chittagong');
+      expect(ctg.district, 'Chittagong');
+    });
+
+    test('DepthAnythingEstimator handles flat noise, full-width edge boxes, and non-finite heatmap buffers safely', () {
+      const size = 518;
+      // 1. Flat road surface (tiny sensor jitter <= 0.005) should report 0.0 cm instead of clamping up to 2.5 cm
+      final flatBuffer = Float32List(size * size);
+      for (int i = 0; i < flatBuffer.length; i++) {
+        flatBuffer[i] = 0.50 + ((i % 3) * 0.0005);
+      }
+      final flatAnalysis = DepthAnythingEstimator.instance
+          .calculatePotholeDepthAnalysisForTest(
+        flatBuffer,
+        const Rect.fromLTWH(0.25, 0.25, 0.5, 0.5),
+        0.0,
+        1.0,
+      );
+      expect(flatAnalysis.depthCm, 0.0);
+      expect(flatAnalysis.relativeDropPercent, 0.0);
+
+      // 2. Edge-to-edge full-width pothole box with lower-than-vertical-rim disparity inside center
+      final fullWidthBuffer = Float32List(size * size)
+        ..fillRange(0, size * size, 0.8);
+      for (int y = 200; y < 320; y++) {
+        for (int x = 10; x < 508; x++) {
+          fullWidthBuffer[y * size + x] = 0.55;
+        }
+      }
+      final edgeAnalysis = DepthAnythingEstimator.instance
+          .calculatePotholeDepthAnalysisForTest(
+        fullWidthBuffer,
+        const Rect.fromLTWH(0.0, 0.35, 1.0, 0.35),
+        0.0,
+        1.0,
+      );
+      expect(edgeAnalysis.depthCm, greaterThan(2.5));
+
+      // 3. Non-finite values in heatmap buffer should safely encode a valid PNG without NaN crashes
+      fullWidthBuffer[0] = double.nan;
+      fullWidthBuffer[1] = double.infinity;
+      final pngBytes =
+          DepthAnythingEstimator.renderHeatmapBytesForTest(fullWidthBuffer);
+      expect(pngBytes, isNotNull);
+      expect(pngBytes!.isNotEmpty, true);
     });
   });
 }

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -48,7 +47,8 @@ class _HomeScreenState extends State<HomeScreen>
   String? _dismissedBannerHazardId;
 
   String _selectedCategory = 'All';
-  final String _searchQuery = '';
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -112,26 +112,36 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       // Subscribe to real-time device movement
-      _positionSub = LocationService.instance.getPositionStream()?.listen((
-        pos,
-      ) {
-        if (mounted) {
-          final newLoc = LatLng(pos.latitude, pos.longitude);
-          final movedMeters = LocationService.instance.distanceBetween(
-            _userLocation.latitude,
-            _userLocation.longitude,
-            newLoc.latitude,
-            newLoc.longitude,
-          );
-          ReportRepository.instance.recordDistanceTraveled(movedMeters);
-          setState(() {
-            _userLocation = newLoc;
-          });
-          CompassService.instance.updateFromGpsCourse(pos.heading, pos.speed);
-          _checkProximityHazards(newLoc, ReportRepository.instance);
-          SyncService.instance.onLocationChanged(newLoc);
-        }
-      });
+      final stream = await LocationService.instance.getPermittedPositionStream();
+      _positionSub = stream?.listen(
+        (pos) {
+          if (mounted) {
+            final newLoc = LatLng(pos.latitude, pos.longitude);
+            final movedMeters = LocationService.instance.distanceBetween(
+              _userLocation.latitude,
+              _userLocation.longitude,
+              newLoc.latitude,
+              newLoc.longitude,
+            );
+            ReportRepository.instance.recordDistanceTraveled(movedMeters);
+            setState(() {
+              _userLocation = newLoc;
+            });
+            if (movedMeters > 8.0) {
+              try {
+                _mapController.move(newLoc, _mapController.camera.zoom);
+              } catch (_) {}
+            }
+            CompassService.instance.updateFromGpsCourse(pos.heading, pos.speed);
+            _checkProximityHazards(newLoc, ReportRepository.instance);
+            SyncService.instance.onLocationChanged(newLoc);
+          }
+        },
+        onError: (err) {
+          debugPrint('HomeScreen position stream error: $err');
+        },
+        cancelOnError: false,
+      );
     } catch (e) {
       debugPrint('HomeScreen: Error fetching GPS location: $e');
     } finally {
@@ -177,6 +187,15 @@ class _HomeScreenState extends State<HomeScreen>
       _lastAlertedHazardId = closest.id;
       _lastAlertTime = now;
 
+      final locSvc = LocaleService.instance;
+      final sevText = locSvc.translateSeverity(closest.severity);
+      final typeText = locSvc.translateDamageType(closest.damageType);
+      final distText = locSvc.formatDistance(closest.distanceMeters);
+      final alertTitle = locSvc.isBangla
+          ? '$sevText $typeText সতর্কতা'
+          : '${closest.severity} ${closest.damageType} Alert';
+      final alertMsg = locSvc.isBangla ? '$distText সামনে' : '$distText ahead';
+
       // Verify permission before attempting alert
       if (repo.pushNotificationsEnabled) {
         final hasPerm = await AlertService.isNotificationPermissionGranted();
@@ -189,9 +208,8 @@ class _HomeScreenState extends State<HomeScreen>
               vibrate: repo.vibrationEnabled,
               notification: false,
               hazardId: closest.id,
-              title: '${closest.severity} ${closest.damageType} Alert',
-              message:
-                  '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} ahead',
+              title: alertTitle,
+              message: alertMsg,
             );
             return;
           }
@@ -203,9 +221,8 @@ class _HomeScreenState extends State<HomeScreen>
         vibrate: repo.vibrationEnabled,
         notification: repo.pushNotificationsEnabled,
         hazardId: closest.id,
-        title: '${closest.severity} ${closest.damageType} Alert',
-        message:
-            '${closest.distanceMeters < 1000 ? '${closest.distanceMeters.toInt()}m' : '${(closest.distanceMeters / 1000).toStringAsFixed(1)}km'} ahead',
+        title: alertTitle,
+        message: alertMsg,
       );
     }
   }
@@ -214,6 +231,8 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     _positionSub?.cancel();
     _compassSub?.cancel();
+    CompassService.instance.stop();
+    _searchController.dispose();
     _pulseController.dispose();
     _mapController.dispose();
     super.dispose();
@@ -234,13 +253,24 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  String _formatTimeAgo(DateTime dt) {
+  String _formatTimeAgo(DateTime dt, [LocaleService? loc]) {
+    final l = loc ?? LocaleService.instance;
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    if (diff.inDays == 1) return 'Yesterday';
-    return '${diff.inDays}d ago';
+    if (diff.inSeconds < 60) return l.isBangla ? 'এইমাত্র' : 'Just now';
+    if (diff.inMinutes < 60) {
+      return l.isBangla
+          ? '${l.toBengaliDigits(diff.inMinutes)} মি. আগে'
+          : '${diff.inMinutes}m ago';
+    }
+    if (diff.inHours < 24) {
+      return l.isBangla
+          ? '${l.toBengaliDigits(diff.inHours)} ঘ. আগে'
+          : '${diff.inHours}h ago';
+    }
+    if (diff.inDays == 1) return l.isBangla ? 'গতকাল' : 'Yesterday';
+    return l.isBangla
+        ? '${l.toBengaliDigits(diff.inDays)} দিন আগে'
+        : '${diff.inDays}d ago';
   }
 
   @override
@@ -332,24 +362,34 @@ class _HomeScreenState extends State<HomeScreen>
                                   HapticFeedback.selectionClick();
                                   await LocaleService.instance.toggleLanguage();
                                   if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          LocaleService.instance.isBangla
-                                              ? 'ভাষা পরিবর্তন করা হয়েছে: বাংলা'
-                                              : 'Language switched to English',
-                                          style: LocaleService.instance.isBangla
-                                              ? GoogleFonts.tiroBangla(
-                                                  color: Colors.white,
-                                                )
-                                              : null,
+                                    ScaffoldMessenger.of(context)
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            LocaleService.instance.t(
+                                              LocaleService.instance.isBangla
+                                                  ? 'language_switched_bn'
+                                                  : 'language_switched_en',
+                                            ),
+                                            style: LocaleService.instance.isBangla
+                                                ? GoogleFonts.tiroBangla(
+                                                    color: Colors.white,
+                                                  )
+                                                : null,
+                                          ),
+                                          duration: const Duration(
+                                            milliseconds: 1400,
+                                          ),
+                                          margin: const EdgeInsets.fromLTRB(
+                                            16,
+                                            0,
+                                            16,
+                                            92,
+                                          ),
+                                          behavior: SnackBarBehavior.floating,
                                         ),
-                                        duration: const Duration(
-                                          milliseconds: 1400,
-                                        ),
-                                        behavior: SnackBarBehavior.floating,
-                                      ),
-                                    );
+                                      );
                                   }
                                 },
                                 child: Container(
@@ -458,42 +498,49 @@ class _HomeScreenState extends State<HomeScreen>
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Row(
-                              children: [
-                                Text(
-                                  LocaleService.instance.t('nearby_hazards'),
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppTheme.textPrimary,
-                                    letterSpacing: -0.4,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.obsidianBlack.withValues(
-                                      alpha: 0.08,
-                                    ),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    LocaleService.instance.toBengaliDigits(
-                                      displayedHazards.length,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppTheme.obsidianBlack,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      LocaleService.instance.t('nearby_hazards'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.textPrimary,
+                                        letterSpacing: -0.4,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.obsidianBlack.withValues(
+                                        alpha: 0.08,
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      LocaleService.instance.toBengaliDigits(
+                                        displayedHazards.length,
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.obsidianBlack,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             GestureDetector(
                               onTap: () {
                                 HapticFeedback.selectionClick();
@@ -511,6 +558,66 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Compact Search Input for Nearby Hazards
+                        Container(
+                          height: 42,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: AppTheme.borderLight,
+                              width: 1.1,
+                            ),
+                            boxShadow: AppTheme.cardShadow,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.search_rounded,
+                                size: 18,
+                                color: AppTheme.textMuted,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchController,
+                                  style: const TextStyle(
+                                    color: AppTheme.textPrimary,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                  onChanged: (val) =>
+                                      setState(() => _searchQuery = val),
+                                  decoration: InputDecoration(
+                                    hintText: LocaleService.instance.t('search_hazards'),
+                                    hintStyle: const TextStyle(
+                                      color: AppTheme.textMuted,
+                                      fontSize: 12,
+                                    ),
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                  ),
+                                ),
+                              ),
+                              if (_searchQuery.isNotEmpty)
+                                GestureDetector(
+                                  onTap: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                  child: const Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                    color: AppTheme.textMuted,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 12),
 
@@ -980,9 +1087,15 @@ class _HomeScreenState extends State<HomeScreen>
                           Text(
                             repo.radarActive
                                 ? (hasHazardInRadius
-                                      ? '${inRadiusHazards.length} in ${repo.alertRadius.toInt()}m'
-                                      : 'Radar: ${repo.alertRadius.toInt()}m')
-                                : 'Radar: OFF',
+                                      ? (LocaleService.instance.isBangla
+                                          ? '${LocaleService.instance.toBengaliDigits(repo.alertRadius.toInt())}মি-এ ${LocaleService.instance.toBengaliDigits(inRadiusHazards.length)}টি'
+                                          : '${inRadiusHazards.length} in ${repo.alertRadius.toInt()}m')
+                                      : (LocaleService.instance.isBangla
+                                          ? 'রাডার: ${LocaleService.instance.toBengaliDigits(repo.alertRadius.toInt())}মি'
+                                          : 'Radar: ${repo.alertRadius.toInt()}m'))
+                                : (LocaleService.instance.isBangla
+                                    ? 'রাডার: বন্ধ'
+                                    : 'Radar: OFF'),
                             style: TextStyle(
                               color: repo.radarActive
                                   ? (hasHazardInRadius
@@ -1046,18 +1159,20 @@ class _HomeScreenState extends State<HomeScreen>
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: AppTheme.cardShadow,
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.open_in_full_rounded,
                         size: 13,
                         color: Colors.white,
                       ),
-                      SizedBox(width: 5),
+                      const SizedBox(width: 5),
                       Text(
-                        'Full Map',
-                        style: TextStyle(
+                        LocaleService.instance.isBangla
+                            ? 'পূর্ণ মানচিত্র'
+                            : 'Full Map',
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
@@ -1077,10 +1192,7 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildHazardCard(MapHazardItem hazard) {
     final severityColor = AppTheme.getSeverityColor(hazard.severity);
     final hasImage =
-        hazard.imagePath != null &&
-        hazard.imagePath!.isNotEmpty &&
-        (hazard.imagePath!.startsWith('http') ||
-            File(hazard.imagePath!).existsSync());
+        hazard.imagePath != null && hazard.imagePath!.isNotEmpty;
     final timeStr = _formatTimeAgo(hazard.timestamp);
 
     return GestureDetector(
@@ -1172,12 +1284,16 @@ class _HomeScreenState extends State<HomeScreen>
                   const SizedBox(height: 3),
                   Row(
                     children: [
-                      Text(
-                        timeStr,
-                        style: const TextStyle(
-                          color: AppTheme.textMuted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                      Flexible(
+                        child: Text(
+                          timeStr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppTheme.textMuted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1190,14 +1306,18 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        LocaleService.instance.translateSeverity(
-                          hazard.severity,
-                        ),
-                        style: TextStyle(
-                          color: severityColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          LocaleService.instance.translateSeverity(
+                            hazard.severity,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: severityColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1210,14 +1330,18 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        LocaleService.instance.formatDistance(
-                          hazard.distanceMeters,
-                        ),
-                        style: const TextStyle(
-                          color: AppTheme.textMuted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                      Flexible(
+                        child: Text(
+                          LocaleService.instance.formatDistance(
+                            hazard.distanceMeters,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppTheme.textMuted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ],

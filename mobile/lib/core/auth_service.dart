@@ -105,12 +105,23 @@ class AuthService extends ChangeNotifier {
   StreamSubscription<AuthState>? _authSubscription;
   UserProfile? _currentProfile;
   bool _isLoading = false;
+  Future<void>? _profileFetchFuture;
+  bool _lastSignUpNeedsEmailConfirmation = false;
+  final List<Future<void> Function()> _signOutHooks = [];
 
   UserProfile? get currentProfile => _currentProfile;
   bool get isLoading => _isLoading;
+  bool get lastSignUpNeedsEmailConfirmation => _lastSignUpNeedsEmailConfirmation;
   bool get isAuthenticated =>
       SupabaseConfig.clientOrNull?.auth.currentUser != null;
   User? get currentUser => SupabaseConfig.clientOrNull?.auth.currentUser;
+
+  /// Registers a cleanup callback executed when the user signs out.
+  void registerSignOutHook(Future<void> Function() hook) {
+    if (!_signOutHooks.contains(hook)) {
+      _signOutHooks.add(hook);
+    }
+  }
 
   String get displayName {
     if (_currentProfile != null && _currentProfile!.fullName.isNotEmpty) {
@@ -157,6 +168,16 @@ class AuthService extends ChangeNotifier {
 
   /// Load profile row from the Supabase public.profiles table
   Future<void> fetchUserProfile() async {
+    if (_profileFetchFuture != null) return _profileFetchFuture!;
+    _profileFetchFuture = _performFetchUserProfile();
+    try {
+      await _profileFetchFuture;
+    } finally {
+      _profileFetchFuture = null;
+    }
+  }
+
+  Future<void> _performFetchUserProfile() async {
     final client = SupabaseConfig.clientOrNull;
     final user = currentUser;
     if (client == null || user == null) {
@@ -201,7 +222,7 @@ class AuthService extends ChangeNotifier {
         email: email.trim(),
         password: password,
       );
-      if (response.user != null) {
+      if (response.user != null && _currentProfile?.id != response.user!.id) {
         await fetchUserProfile();
       }
     } finally {
@@ -210,14 +231,16 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  /// Sign up a new citizen or authority user
-  Future<void> signUp({
+  /// Sign up a new citizen account. Returns true if a session is immediately
+  /// active, or false if email confirmation is required before sign-in.
+  Future<bool> signUp({
     required String email,
     required String password,
     required String fullName,
     String role = 'citizen',
   }) async {
     _isLoading = true;
+    _lastSignUpNeedsEmailConfirmation = false;
     notifyListeners();
     try {
       final response = await SupabaseConfig.client.auth.signUp(
@@ -228,22 +251,32 @@ class AuthService extends ChangeNotifier {
           'role': role,
         },
       );
-      if (response.user != null) {
+      final hasSession = response.session != null;
+      _lastSignUpNeedsEmailConfirmation = !hasSession;
+      if (hasSession && response.user != null && _currentProfile?.id != response.user!.id) {
         await fetchUserProfile();
       }
+      return hasSession;
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  /// Sign out from Supabase session
+  /// Sign out from Supabase session and invoke registered service cleanup hooks.
   Future<void> signOut() async {
     _isLoading = true;
     notifyListeners();
     try {
       _currentProfile = null;
-      await SupabaseConfig.client.auth.signOut();
+      for (final hook in List<Future<void> Function()>.from(_signOutHooks)) {
+        try {
+          await hook();
+        } catch (e) {
+          debugPrint('[AuthService] Sign out hook error: $e');
+        }
+      }
+      await SupabaseConfig.clientOrNull?.auth.signOut();
     } catch (e) {
       debugPrint('[AuthService] Sign out error: $e');
     } finally {

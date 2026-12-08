@@ -11,11 +11,39 @@ class DatabaseService {
   DatabaseService._internal();
 
   static Database? _database;
+  static Future<Database>? _openingFuture;
+  static bool _useInMemoryStore = false;
+
+  final Map<String, Map<String, dynamic>> _memReports = {};
+  final Map<String, Map<String, dynamic>> _memAlerts = {};
+  final Map<String, String> _memSettings = {};
+
+  @visibleForTesting
+  static void enableInMemoryForTest({bool clear = true}) {
+    _useInMemoryStore = true;
+    if (clear) {
+      instance._memReports.clear();
+      instance._memAlerts.clear();
+      instance._memSettings.clear();
+    }
+  }
 
   Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDatabase();
-    return _database!;
+    if (_database != null && _database!.isOpen) return _database!;
+    _openingFuture ??= _initDatabase();
+    try {
+      _database = await _openingFuture;
+      return _database!;
+    } finally {
+      _openingFuture = null;
+    }
+  }
+
+  @visibleForTesting
+  static Future<void> closeForTest() async {
+    await _database?.close();
+    _database = null;
+    _openingFuture = null;
   }
 
   Future<Database> _initDatabase() async {
@@ -189,6 +217,10 @@ class DatabaseService {
   // ==================== Damage Reports CRUD ====================
 
   Future<void> insertReport(DamageReport report) async {
+    if (_useInMemoryStore) {
+      _memReports[report.id] = report.toDatabaseMap();
+      return;
+    }
     try {
       final db = await database;
       await db.insert(
@@ -202,6 +234,12 @@ class DatabaseService {
   }
 
   Future<void> updateReport(DamageReport report) async {
+    if (_useInMemoryStore) {
+      if (_memReports.containsKey(report.id)) {
+        _memReports[report.id] = report.toDatabaseMap();
+      }
+      return;
+    }
     try {
       final db = await database;
       await db.update(
@@ -216,6 +254,13 @@ class DatabaseService {
   }
 
   Future<List<DamageReport>> getAllReports() async {
+    if (_useInMemoryStore) {
+      final list = _memReports.values
+          .map((m) => DamageReport.fromMap(Map<String, dynamic>.from(m)))
+          .toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      return list;
+    }
     try {
       final db = await database;
       final List<Map<String, dynamic>> maps = await db.query(
@@ -230,6 +275,13 @@ class DatabaseService {
   }
 
   Future<void> updateReportStatus(String reportId, String newStatus) async {
+    if (_useInMemoryStore) {
+      final existing = _memReports[reportId];
+      if (existing != null) {
+        existing['status'] = newStatus;
+      }
+      return;
+    }
     try {
       final db = await database;
       await db.update(
@@ -244,6 +296,10 @@ class DatabaseService {
   }
 
   Future<void> deleteReport(String reportId) async {
+    if (_useInMemoryStore) {
+      _memReports.remove(reportId);
+      return;
+    }
     try {
       final db = await database;
       await db.delete(
@@ -257,6 +313,10 @@ class DatabaseService {
   }
 
   Future<void> clearAllReports() async {
+    if (_useInMemoryStore) {
+      _memReports.clear();
+      return;
+    }
     try {
       final db = await database;
       await db.delete('damage_reports');
@@ -268,6 +328,10 @@ class DatabaseService {
   // ==================== Hazard Alerts CRUD ====================
 
   Future<void> insertAlert(HazardAlert alert) async {
+    if (_useInMemoryStore) {
+      _memAlerts[alert.id] = alert.toMap();
+      return;
+    }
     try {
       final db = await database;
       await db.insert(
@@ -281,6 +345,13 @@ class DatabaseService {
   }
 
   Future<List<HazardAlert>> getAllAlerts() async {
+    if (_useInMemoryStore) {
+      final list = _memAlerts.values
+          .map((m) => HazardAlert.fromMap(Map<String, dynamic>.from(m)))
+          .toList()
+        ..sort((a, b) => b.lastReported.compareTo(a.lastReported));
+      return list;
+    }
     try {
       final db = await database;
       final List<Map<String, dynamic>> maps = await db.query(
@@ -295,6 +366,13 @@ class DatabaseService {
   }
 
   Future<void> updateAlertActive(String alertId, bool isActive) async {
+    if (_useInMemoryStore) {
+      final existing = _memAlerts[alertId];
+      if (existing != null) {
+        existing['isActive'] = isActive ? 1 : 0;
+      }
+      return;
+    }
     try {
       final db = await database;
       await db.update(
@@ -309,6 +387,10 @@ class DatabaseService {
   }
 
   Future<void> deleteAlert(String alertId) async {
+    if (_useInMemoryStore) {
+      _memAlerts.remove(alertId);
+      return;
+    }
     try {
       final db = await database;
       await db.delete(
@@ -322,6 +404,10 @@ class DatabaseService {
   }
 
   Future<void> clearAllAlerts() async {
+    if (_useInMemoryStore) {
+      _memAlerts.clear();
+      return;
+    }
     try {
       final db = await database;
       await db.delete('hazard_alerts');
@@ -333,6 +419,10 @@ class DatabaseService {
   // ==================== App Settings CRUD ====================
 
   Future<void> saveSetting(String key, String value) async {
+    if (_useInMemoryStore) {
+      _memSettings[key] = value;
+      return;
+    }
     try {
       final db = await database;
       await db.insert(
@@ -346,6 +436,9 @@ class DatabaseService {
   }
 
   Future<String?> getSetting(String key) async {
+    if (_useInMemoryStore) {
+      return _memSettings[key];
+    }
     try {
       final db = await database;
       final List<Map<String, dynamic>> maps = await db.query(
@@ -365,6 +458,9 @@ class DatabaseService {
   }
 
   Future<Map<String, String>> getAllSettings() async {
+    if (_useInMemoryStore) {
+      return Map<String, String>.from(_memSettings);
+    }
     final result = <String, String>{};
     try {
       final db = await database;

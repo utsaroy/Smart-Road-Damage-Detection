@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
@@ -17,9 +18,15 @@ import 'location_service.dart';
 /// are queued locally and automatically pushed to Supabase when connectivity is available.
 class SyncService extends ChangeNotifier {
   static final SyncService instance = SyncService._internal();
-  SyncService._internal();
+  SyncService._internal() {
+    AuthService.instance.registerSignOutHook(() async {
+      stopAutoSync();
+      resetSessionCache();
+    });
+  }
 
   bool _isSyncing = false;
+  Future<void>? _syncInFlight;
   DateTime? _lastSyncTime;
   String? _lastError;
   int _pendingUploads = 0;
@@ -32,10 +39,31 @@ class SyncService extends ChangeNotifier {
   String? _cachedHealthKey;
   Future<UpazillaDensityStats?>? _cachedHealthFuture;
 
+  void resetSessionCache() {
+    _lastSyncedLocation = null;
+    _lastSyncedSignatures.clear();
+    _cachedHealthKey = null;
+    _cachedHealthFuture = null;
+    _lastError = null;
+    _pendingUploads = 0;
+    notifyListeners();
+  }
+
   static String _computeSyncSignature(DamageReport r) => [
         r.status,
+        r.severity,
+        r.damageType,
+        r.notes ?? '',
+        r.address,
+        r.detections.length,
+        r.division ?? '',
+        r.district ?? '',
+        r.upazilla ?? '',
+        r.roadName ?? '',
         r.verificationCount,
         r.resolveVotesCount,
+        r.upvotedUserIds.join(','),
+        r.resolveVotedUserIds.join(','),
         r.imagePath ?? '',
         r.depthMapPath ?? '',
         r.galleryPhotos.join(','),
@@ -115,19 +143,30 @@ class SyncService extends ChangeNotifier {
 
   Future<void> _handleRealtimePayload(PostgresChangePayload payload) async {
     final eventType = payload.eventType;
+    final repo = ReportRepository.instance;
+
+    if (eventType == PostgresChangeEvent.delete) {
+      final oldId = payload.oldRecord['id']?.toString() ?? '';
+      if (oldId.isNotEmpty) {
+        _lastSyncedSignatures.remove(oldId);
+        await repo.deleteReport(oldId);
+        notifyListeners();
+      }
+      return;
+    }
+
     final record = payload.newRecord;
     if (record.isEmpty) return;
 
     final id = record['id']?.toString() ?? '';
     if (id.isEmpty) return;
 
-    final repo = ReportRepository.instance;
-    final existingIndex = repo.reports.indexWhere((r) => r.id == id);
     final report = _parseReportFromMap(record);
     _lastSyncedSignatures[id] = _computeSyncSignature(report);
+    final existingIndex = repo.reports.indexWhere((r) => r.id == id);
 
     if (eventType == PostgresChangeEvent.insert) {
-      if (existingIndex == -1 && !report.isRejected) {
+      if (existingIndex == -1 && !report.isRejected && !report.isFalseDetection) {
         await repo.addReport(report);
         debugPrint(
             '[SyncService] Realtime: New hazard received from another device -> $id (${report.damageType})');
@@ -142,6 +181,9 @@ class SyncService extends ChangeNotifier {
         }
         debugPrint(
             '[SyncService] Realtime: Hazard updated -> $id (status: ${report.status})');
+        notifyListeners();
+      } else if (!report.isRejected && !report.isFalseDetection) {
+        await repo.addReport(report);
         notifyListeners();
       }
     }
@@ -204,8 +246,23 @@ class SyncService extends ChangeNotifier {
 
   /// Full two-way sync: uploads pending reports/photos, then pulls live nearby hazards
   Future<void> syncNow({LatLng? userLocation, double radiusMeters = 5000}) async {
-    if (_isSyncing) return;
+    if (_syncInFlight != null) return _syncInFlight!;
     if (SupabaseConfig.clientOrNull == null) return;
+    _syncInFlight = _performSyncNow(
+      userLocation: userLocation,
+      radiusMeters: radiusMeters,
+    );
+    try {
+      await _syncInFlight;
+    } finally {
+      _syncInFlight = null;
+    }
+  }
+
+  Future<void> _performSyncNow({
+    LatLng? userLocation,
+    double radiusMeters = 5000,
+  }) async {
     _isSyncing = true;
     _lastError = null;
     notifyListeners();
@@ -398,14 +455,15 @@ class SyncService extends ChangeNotifier {
   Future<int> _uploadPendingReports() async {
     final repo = ReportRepository.instance;
     final currentUserId = SupabaseConfig.client.auth.currentUser?.id;
-    final all = List<DamageReport>.from(repo.reports);
+    final all = sortPendingReportsForTest(repo.reports);
     int uploadedCount = 0;
 
     for (final report in all) {
       if (ReportRepository.isNoDamageType(report.damageType)) continue;
       final isLocalOwnCapture = report.userId == null ||
           report.userId == currentUserId ||
-          report.reportedBy.trim().toLowerCase() == 'you';
+          (currentUserId == null &&
+              report.reportedBy.trim().toLowerCase() == 'you');
       final hasPendingMedia = _hasLocalMedia(report);
 
       // Avoid re-upserting unchanged community reports or already-synced records every 40s
@@ -439,6 +497,11 @@ class SyncService extends ChangeNotifier {
   Future<void> syncReport(DamageReport report) async {
     final client = SupabaseConfig.clientOrNull;
     if (client == null) return;
+    if (_syncInFlight != null) {
+      try {
+        await _syncInFlight;
+      } catch (_) {}
+    }
     try {
       final currentUserId = client.auth.currentUser?.id;
       final syncedMediaReport = await _ensureReportMediaUploaded(report);
@@ -453,6 +516,18 @@ class SyncService extends ChangeNotifier {
       debugPrint('[SyncService] Synced report & media to Supabase: ${report.id}');
     } catch (e) {
       debugPrint('[SyncService] Error syncing report to Supabase: $e');
+    }
+  }
+
+  /// Deletes a citizen-owned report from Supabase when explicitly deleted locally.
+  Future<void> deleteRemoteReport(String reportId) async {
+    final client = SupabaseConfig.clientOrNull;
+    if (client == null || reportId.isEmpty) return;
+    try {
+      await client.from('damage_reports').delete().eq('id', reportId);
+      _lastSyncedSignatures.remove(reportId);
+    } catch (e) {
+      debugPrint('[SyncService] Remote delete skipped/failed ($reportId): $e');
     }
   }
 
@@ -501,8 +576,10 @@ class SyncService extends ChangeNotifier {
         _lastSyncedSignatures[id] = _computeSyncSignature(report);
         final existingIndex = repo.reports.indexWhere((r) => r.id == id);
         if (existingIndex == -1) {
-          await repo.addReport(report);
-          newCount++;
+          if (!report.isRejected && !report.isFalseDetection) {
+            await repo.addReport(report);
+            newCount++;
+          }
         } else {
           final existing = repo.reports[existingIndex];
           final merged = _mergeRemoteReport(existing, report);
@@ -531,7 +608,6 @@ class SyncService extends ChangeNotifier {
     return await SupabaseConfig.client
         .from('damage_reports')
         .select('*')
-        .neq('status', 'rejected')
         .gte('latitude', userLocation.latitude - latDelta)
         .lte('latitude', userLocation.latitude + latDelta)
         .gte('longitude', userLocation.longitude - lonDelta)
@@ -539,6 +615,32 @@ class SyncService extends ChangeNotifier {
         .order('created_at', ascending: false)
         .limit(200);
   }
+
+  @visibleForTesting
+  static List<DamageReport> sortPendingReportsForTest(
+    List<DamageReport> reports,
+  ) {
+    final all = List<DamageReport>.from(reports);
+    // Upload root reports before child reports that reference parent_report_id
+    all.sort((a, b) {
+      final aHasParent = a.parentReportId != null && a.parentReportId!.isNotEmpty;
+      final bHasParent = b.parentReportId != null && b.parentReportId!.isNotEmpty;
+      if (aHasParent != bHasParent) return aHasParent ? 1 : -1;
+      return a.timestamp.compareTo(b.timestamp);
+    });
+    return all;
+  }
+
+  @visibleForTesting
+  DamageReport? mergeRemoteReportForTest(
+    DamageReport existing,
+    DamageReport remote,
+  ) =>
+      _mergeRemoteReport(existing, remote);
+
+  @visibleForTesting
+  String computeSyncSignatureForTest(DamageReport report) =>
+      _computeSyncSignature(report);
 
   /// Merges authoritative remote fields into [existing] without overwriting
   /// un-uploaded local media paths. Returns `null` when nothing changed.
@@ -554,6 +656,24 @@ class SyncService extends ChangeNotifier {
       }
     }
 
+    final mergedUpvoters = <String>{
+      ...existing.upvotedUserIds,
+      ...remote.upvotedUserIds,
+    }.toList();
+    final mergedResolveVoters = <String>{
+      ...existing.resolveVotedUserIds,
+      ...remote.resolveVotedUserIds,
+    }.toList();
+
+    final mergedVerificationCount = math.max(
+      math.max(existing.verificationCount, remote.verificationCount),
+      mergedUpvoters.length,
+    );
+    final mergedResolveCount = math.max(
+      math.max(existing.resolveVotesCount, remote.resolveVotesCount),
+      mergedResolveVoters.length,
+    );
+
     final mergedImage = _isRemoteUrl(remote.imagePath)
         ? remote.imagePath
         : (existing.imagePath ?? remote.imagePath);
@@ -565,8 +685,18 @@ class SyncService extends ChangeNotifier {
         !mergedGallery.every(existing.galleryPhotos.contains);
 
     final changed = existing.status != remote.status ||
-        existing.verificationCount != remote.verificationCount ||
-        existing.resolveVotesCount != remote.resolveVotesCount ||
+        existing.severity != remote.severity ||
+        existing.damageType != remote.damageType ||
+        (remote.notes != null && existing.notes != remote.notes) ||
+        (remote.address.isNotEmpty && existing.address != remote.address) ||
+        existing.division != (remote.division ?? existing.division) ||
+        existing.district != (remote.district ?? existing.district) ||
+        existing.upazilla != (remote.upazilla ?? existing.upazilla) ||
+        existing.roadName != (remote.roadName ?? existing.roadName) ||
+        existing.verificationCount != mergedVerificationCount ||
+        existing.resolveVotesCount != mergedResolveCount ||
+        mergedUpvoters.length != existing.upvotedUserIds.length ||
+        mergedResolveVoters.length != existing.resolveVotedUserIds.length ||
         existing.imagePath != mergedImage ||
         existing.depthMapPath != mergedDepthMap ||
         existing.estimatedDepthCm != (remote.estimatedDepthCm ?? existing.estimatedDepthCm) ||
@@ -580,14 +710,14 @@ class SyncService extends ChangeNotifier {
 
     return existing.copyWith(
       status: remote.status,
-      verificationCount: math.max(existing.verificationCount, remote.verificationCount),
-      resolveVotesCount: math.max(existing.resolveVotesCount, remote.resolveVotesCount),
-      upvotedUserIds: remote.upvotedUserIds.isNotEmpty
-          ? remote.upvotedUserIds
-          : existing.upvotedUserIds,
-      resolveVotedUserIds: remote.resolveVotedUserIds.isNotEmpty
-          ? remote.resolveVotedUserIds
-          : existing.resolveVotedUserIds,
+      severity: remote.severity,
+      damageType: remote.damageType,
+      notes: remote.notes ?? existing.notes,
+      address: remote.address.isNotEmpty ? remote.address : existing.address,
+      verificationCount: mergedVerificationCount,
+      resolveVotesCount: mergedResolveCount,
+      upvotedUserIds: mergedUpvoters,
+      resolveVotedUserIds: mergedResolveVoters,
       lastVerifiedAt: remote.lastVerifiedAt ?? existing.lastVerifiedAt,
       imagePath: mergedImage,
       depthMapPath: mergedDepthMap,
@@ -613,27 +743,52 @@ class SyncService extends ChangeNotifier {
     );
   }
 
+  static double _parseNum(dynamic v, [double fallback = 0.0]) {
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v) ?? fallback;
+    return fallback;
+  }
+
+  static List<String> _parseStringList(dynamic raw) {
+    if (raw is List) return raw.map((e) => e.toString()).toList();
+    if (raw is String && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) return decoded.map((e) => e.toString()).toList();
+      } catch (_) {}
+    }
+    return const [];
+  }
+
   DamageReport _parseReportFromMap(Map<String, dynamic> map) {
-    final detectionsList = (map['detections'] as List<dynamic>?)
-            ?.map((d) => DetectedHazard.fromMap(
-                Map<String, dynamic>.from(d as Map)))
-            .toList() ??
-        const [];
+    dynamic rawDetections = map['detections'];
+    if (rawDetections is String && rawDetections.isNotEmpty) {
+      try {
+        rawDetections = jsonDecode(rawDetections);
+      } catch (_) {
+        rawDetections = null;
+      }
+    }
+    final detectionsList = (rawDetections is List)
+        ? rawDetections
+            .whereType<Map>()
+            .map((d) => DetectedHazard.fromMap(Map<String, dynamic>.from(d)))
+            .toList()
+        : const <DetectedHazard>[];
 
     return DamageReport(
       id: map['id']?.toString() ?? '',
       userId: map['user_id']?.toString(),
-      damageType: map['damage_type']?.toString() ?? 'Pothole',
+      damageType: map['damage_type']?.toString() ?? 'Potholes',
       severity: map['severity']?.toString() ?? 'Medium',
-      latitude: (map['latitude'] as num).toDouble(),
-      longitude: (map['longitude'] as num).toDouble(),
+      latitude: _parseNum(map['latitude']),
+      longitude: _parseNum(map['longitude']),
       address: map['address']?.toString() ?? 'Reported Hazard',
       timestamp: (DateTime.tryParse(map['created_at']?.toString() ?? '') ??
               DateTime.now())
           .toLocal(),
       status: map['status']?.toString() ?? 'pending',
-      confidenceScore:
-          (map['confidence_score'] as num?)?.toDouble() ?? 0.85,
+      confidenceScore: _parseNum(map['confidence_score'], 0.0),
       reportedBy: map['reported_by']?.toString() ?? 'Community',
       damageAreaSqM: (map['damage_area_sq_m'] as num?)?.toDouble(),
       crackWidthMm: (map['crack_width_mm'] as num?)?.toDouble(),
@@ -648,16 +803,10 @@ class SyncService extends ChangeNotifier {
       notes: map['notes']?.toString(),
       imagePath: map['image_url']?.toString(),
       detections: detectionsList,
-      verificationCount: (map['verification_count'] as num?)?.toInt() ?? 1,
-      upvotedUserIds: (map['upvoted_user_ids'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const [],
-      resolveVotesCount: (map['resolve_votes_count'] as num?)?.toInt() ?? 0,
-      resolveVotedUserIds: (map['resolve_voted_user_ids'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const [],
+      verificationCount: _parseNum(map['verification_count'], 1).toInt(),
+      upvotedUserIds: _parseStringList(map['upvoted_user_ids']),
+      resolveVotesCount: _parseNum(map['resolve_votes_count'], 0).toInt(),
+      resolveVotedUserIds: _parseStringList(map['resolve_voted_user_ids']),
       lastVerifiedAt:
           DateTime.tryParse(map['last_verified_at']?.toString() ?? '')
               ?.toLocal(),
@@ -666,14 +815,12 @@ class SyncService extends ChangeNotifier {
       district: map['district']?.toString(),
       upazilla: map['upazilla']?.toString(),
       roadName: (map['road_name'] ?? map['roadName'])?.toString(),
-      priorityScore: ((map['priority_score'] ?? map['priorityScore']) as num?)?.toDouble() ?? 0.0,
-      isFalseDetection: map['is_false_detection'] == true || map['isFalseDetection'] == 1,
+      priorityScore: _parseNum(map['priority_score'] ?? map['priorityScore']),
+      isFalseDetection:
+          map['is_false_detection'] == true || map['isFalseDetection'] == 1,
       engineerNotes: (map['engineer_notes'] ?? map['engineerNotes'])?.toString(),
       visualHash: (map['visual_hash'] ?? map['visualHash'])?.toString(),
-      galleryPhotos: (map['gallery_photos'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const [],
+      galleryPhotos: _parseStringList(map['gallery_photos']),
     );
   }
 
@@ -727,7 +874,12 @@ class SyncService extends ChangeNotifier {
     _cachedHealthFuture = _loadUpazillaRoadHealth(
       upazilla: upazilla,
       district: district,
-    );
+    ).then((res) {
+      if (res == null && _cachedHealthKey == key) {
+        _cachedHealthFuture = null;
+      }
+      return res;
+    });
     return _cachedHealthFuture!;
   }
 
@@ -738,12 +890,14 @@ class SyncService extends ChangeNotifier {
     final client = SupabaseConfig.clientOrNull;
     if (client == null) return null;
     try {
-      final exact = await client
+      var exactQuery = client
           .from('view_upazilla_hazard_density')
           .select()
-          .ilike('upazilla_en', upazilla)
-          .limit(1)
-          .maybeSingle();
+          .ilike('upazilla_en', upazilla);
+      if (district.trim().isNotEmpty) {
+        exactQuery = exactQuery.ilike('district_en', district.trim());
+      }
+      final exact = await exactQuery.limit(1).maybeSingle();
 
       if (exact != null) {
         return UpazillaDensityStats.fromMap(Map<String, dynamic>.from(exact));

@@ -3,7 +3,9 @@ package com.example.amar_path
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
@@ -35,7 +37,11 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         if (pendingPermissionResult != null) {
-                            result.success(false)
+                            result.error(
+                                "PERMISSION_IN_PROGRESS",
+                                "Notification permission request already active",
+                                null
+                            )
                             return@setMethodCallHandler
                         }
                         pendingPermissionResult = result
@@ -103,9 +109,19 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-            pendingPermissionResult?.success(granted)
+            try {
+                pendingPermissionResult?.success(granted)
+            } catch (_: Exception) {}
             pendingPermissionResult = null
         }
+    }
+
+    override fun onDestroy() {
+        try {
+            pendingPermissionResult?.success(false)
+        } catch (_: Exception) {}
+        pendingPermissionResult = null
+        super.onDestroy()
     }
 
     private fun triggerHapticVibration() {
@@ -143,7 +159,7 @@ class MainActivity : FlutterActivity() {
         playSound: Boolean = true
     ) {
         try {
-            val channelId = if (playSound) "road_hazard_alerts" else "road_hazard_alerts_silent"
+            val channelId = if (playSound) "road_hazard_alerts_v2_sound" else "road_hazard_alerts_v2_silent"
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -153,8 +169,9 @@ class MainActivity : FlutterActivity() {
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "High-priority warning notifications for road potholes and damage"
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 350, 150, 450)
+                    // Vibration is triggered explicitly once via triggerHapticVibration()
+                    // so toggles take effect immediately and never double-vibrate.
+                    enableVibration(false)
                     if (playSound) {
                         val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                         val audioAttributes = AudioAttributes.Builder()
@@ -169,23 +186,42 @@ class MainActivity : FlutterActivity() {
                 manager.createNotificationChannel(channel)
             }
 
+            val notificationId = if (!hazardId.isNullOrEmpty()) {
+                (hazardId.hashCode() and 0x7FFFFFFF)
+            } else {
+                (System.currentTimeMillis() % 100000).toInt()
+            }
+
+            val launchIntent = (packageManager.getLaunchIntentForPackage(packageName)
+                ?: Intent(this, MainActivity::class.java)).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val contentIntent = PendingIntent.getActivity(
+                this,
+                notificationId,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
             val builder = NotificationCompat.Builder(this, channelId)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(contentIntent)
+                .setVibrate(longArrayOf(0L))
                 .setAutoCancel(true)
 
-            if (!playSound) {
+            if (playSound) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                    builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+                }
+            } else {
                 builder.setSilent(true)
+                builder.setSound(null)
             }
 
-            val notificationId = if (!hazardId.isNullOrEmpty()) {
-                (hazardId.hashCode() and 0x7FFFFFFF)
-            } else {
-                (System.currentTimeMillis() % 100000).toInt()
-            }
             manager.notify(notificationId, builder.build())
         } catch (_: Exception) {}
     }

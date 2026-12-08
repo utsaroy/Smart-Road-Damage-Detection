@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
@@ -122,9 +123,10 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
                 else
                   _buildBlendedOverlayView(report),
 
-                // Top Badge
+                // Top Badge (positioned at bottom-left on Photo tab so CrackVisualWidget top controls stay clickable)
                 Positioned(
-                  top: 12,
+                  top: _activeViewIndex == 0 ? null : 12,
+                  bottom: _activeViewIndex == 0 ? 12 : null,
                   left: 12,
                   child: Container(
                     padding:
@@ -158,7 +160,9 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
                                   ? (loc.isBangla
                                       ? 'ওভারলে (${loc.toBengaliDigits((_overlayOpacity * 100).round())}%)'
                                       : 'Blended Overlay (${(_overlayOpacity * 100).round()}%)')
-                                  : 'Depth Anything V2 Relief'),
+                                  : (loc.isBangla
+                                      ? 'ডেপথ অ্যানিথিং ভি২ রিলিফ'
+                                      : 'Depth Anything V2 Relief')),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,
@@ -170,11 +174,12 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
                   ),
                 ),
 
-                // Depth Badge overlay if available
+                // Depth Badge overlay (placed on top-left when on Photo tab to avoid blocking Fit/Zoom buttons)
                 if (depthCm > 0)
                   Positioned(
                     top: 12,
-                    right: 12,
+                    left: _activeViewIndex == 0 ? 12 : null,
+                    right: _activeViewIndex == 0 ? null : 12,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 5),
@@ -219,8 +224,6 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
             loc: loc,
             depthCm: depthCm,
             dropPercent: dropPercent,
-            rimLevel: rimLevel,
-            floorLevel: floorLevel,
             severityColor: severityColor,
           ),
           const SizedBox(height: 10),
@@ -291,6 +294,7 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
       return CrackVisualWidget(
         report: report,
         height: widget.isCompact ? 220 : 280,
+        showTopBadges: false,
         initialFit: BoxFit.cover,
       );
     }
@@ -308,7 +312,7 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
         Positioned.fill(
           child: ReportImage(
             imagePath: report.depthMapPath,
-            fit: BoxFit.cover,
+            fit: BoxFit.fill,
           ),
         ),
         // Overlay Bounding Box on Heatmap to highlight the cavity core
@@ -323,13 +327,15 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
   }
 
   Widget _buildBlendedOverlayView(DamageReport report) {
+    // Stretch both the camera photo and Depth Anything square relief identically
+    // with BoxFit.fill so bounding boxes and relief gradients align 1:1.
     return Stack(
       children: [
         if (_hasMediaPath(report.imagePath))
           Positioned.fill(
             child: ReportImage(
               imagePath: report.imagePath,
-              fit: BoxFit.cover,
+              fit: BoxFit.fill,
             ),
           ),
         Positioned.fill(
@@ -337,7 +343,7 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
             opacity: _overlayOpacity,
             child: ReportImage(
               imagePath: report.depthMapPath,
-              fit: BoxFit.cover,
+              fit: BoxFit.fill,
             ),
           ),
         ),
@@ -459,8 +465,6 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
     required LocaleService loc,
     required double depthCm,
     required double dropPercent,
-    required double rimLevel,
-    required double floorLevel,
     required Color severityColor,
   }) {
     return Row(
@@ -595,7 +599,7 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
                     Text(
                       loc.toBengaliDigits(dropPercent > 0
                           ? dropPercent.toStringAsFixed(1)
-                          : '18.4'),
+                          : '0.0'),
                       style: const TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w900,
@@ -633,14 +637,20 @@ class _DepthAnalysisViewState extends State<DepthAnalysisView> {
   }
 
   Widget _buildRecommendedActionCard(LocaleService loc, DamageReport report) {
-    final action = report.depthRecommendedAction ??
-        (report.estimatedDepthCm != null && report.estimatedDepthCm! >= 10.0
-            ? (loc.isBangla
-                ? 'তীব্র গর্ত: জরুরি ভিত্তিতে ফুল-ডেপথ মিলিং ও অ্যাসফল্ট প্যাচ প্রয়োজন।'
-                : 'High impact hazard: Urgent milling and full-depth asphalt patch required.')
-            : (loc.isBangla
-                ? 'মাঝারি গর্ত: কোল্ড মিক্স প্যাচিং ও কম্প্যাকশন প্রদান করুন।'
-                : 'Medium cavity: Cold-mix asphalt patching and compaction recommended.'));
+    final String action;
+    if (loc.isBangla) {
+      final depth = report.estimatedDepthCm ?? 0.0;
+      action = depth >= 10.0
+          ? 'তীব্র গর্ত: জরুরি ভিত্তিতে ফুল-ডেপথ মিলিং ও অ্যাসফল্ট প্যাচ প্রয়োজন।'
+          : (depth >= 5.5
+              ? 'মাঝারি গর্ত: কোল্ড-মিক্স অ্যাসফল্ট প্যাচিং ও কম্প্যাকশন প্রদান করুন।'
+              : 'অগভীর ক্ষয়: পানি প্রবেশ রোধে অ্যাসফল্ট ইমালশন সিলিং করুন।');
+    } else {
+      action = report.depthRecommendedAction ??
+          ((report.estimatedDepthCm ?? 0.0) >= 10.0
+              ? 'High rim impact danger. Full-depth milling and asphalt patch required urgently.'
+              : 'Medium tire hazard. Cold-mix patching and compaction recommended.');
+    }
 
     return Container(
       width: double.infinity,
@@ -760,7 +770,8 @@ class HazardDepthAnalysisSheet extends StatelessWidget {
         top: 12,
         left: 20,
         right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        bottom:
+            math.max(MediaQuery.of(context).viewInsets.bottom, MediaQuery.of(context).padding.bottom) + 20,
       ),
       child: SingleChildScrollView(
         child: Column(

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
@@ -14,6 +15,7 @@ import 'location_service.dart';
 import 'auth_service.dart';
 import 'geo_tagger.dart';
 import 'hazard_matcher.dart';
+import 'report_repository.dart';
 
 /// Quality metrics returned before running heavy neural network inference.
 class ImageQualityResult {
@@ -62,36 +64,43 @@ class DetectionService {
         return _fallbackCoordinates();
       }
 
-      // Check last known location first (immediate resolution)
+      // Attempt live high-accuracy GPS first so moving captures get fresh coordinates
+      try {
+        final fresh = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 4),
+          ),
+        );
+        return (lat: fresh.latitude, lng: fresh.longitude, isReal: true);
+      } catch (_) {}
+
+      // Fallback to balanced/medium accuracy before resorting to cached coordinates
+      try {
+        final med = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 4),
+          ),
+        );
+        return (lat: med.latitude, lng: med.longitude, isReal: true);
+      } catch (_) {}
+
       final lastPos = await Geolocator.getLastKnownPosition();
       if (lastPos != null) {
-        // Also fire off fresh position in background / short timeout
-        try {
-          final fresh = await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              timeLimit: Duration(seconds: 4),
-            ),
-          );
-          return (lat: fresh.latitude, lng: fresh.longitude, isReal: true);
-        } catch (_) {
-          return (lat: lastPos.latitude, lng: lastPos.longitude, isReal: true);
-        }
+        return (lat: lastPos.latitude, lng: lastPos.longitude, isReal: true);
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 5),
-        ),
-      );
-
-      return (lat: position.latitude, lng: position.longitude, isReal: true);
+      return _fallbackCoordinates();
     } catch (_) {
       try {
-        final lastPos = await Geolocator.getLastKnownPosition();
-        if (lastPos != null) {
-          return (lat: lastPos.latitude, lng: lastPos.longitude, isReal: true);
+        final perm = await Geolocator.checkPermission();
+        if (perm == LocationPermission.whileInUse ||
+            perm == LocationPermission.always) {
+          final lastPos = await Geolocator.getLastKnownPosition();
+          if (lastPos != null) {
+            return (lat: lastPos.latitude, lng: lastPos.longitude, isReal: true);
+          }
         }
       } catch (_) {}
       return _fallbackCoordinates();
@@ -100,7 +109,11 @@ class DetectionService {
 
   ({double lat, double lng, bool isReal}) _fallbackCoordinates() {
     final loc = LocationService.instance.lastKnownLocation;
-    return (lat: loc.latitude, lng: loc.longitude, isReal: false);
+    return (
+      lat: loc.latitude,
+      lng: loc.longitude,
+      isReal: LocationService.instance.hasRealGpsFix,
+    );
   }
 
   /// Permanently save captured image into application documents directory
@@ -110,14 +123,15 @@ class DetectionService {
   ) async {
     try {
       final appDir = await getApplicationDocumentsDirectory();
-      final capturesDir = Directory('${appDir.path}/road_captures');
+      final capturesDir = Directory(p.join(appDir.path, 'road_captures'));
       if (!await capturesDir.exists()) {
         await capturesDir.create(recursive: true);
       }
-      final extension = sourcePath.split('.').last;
+      final rawExt = p.extension(sourcePath).replaceFirst('.', '').toLowerCase();
+      final extension = (rawExt.isEmpty || rawExt.length > 5) ? 'jpg' : rawExt;
       final fileName =
           '${reportId}_${DateTime.now().millisecondsSinceEpoch}.$extension';
-      final permanentFile = File('${capturesDir.path}/$fileName');
+      final permanentFile = File(p.join(capturesDir.path, fileName));
 
       final sourceFile = File(sourcePath);
       if (await sourceFile.exists()) {
@@ -132,28 +146,34 @@ class DetectionService {
     }
   }
 
-  /// Checks for any lost camera data if Android killed the activity during camera launch
-  Future<DetectionResult?> retrieveLostData() async {
-    try {
-      final LostDataResponse response = await _picker.retrieveLostData();
-      if (response.isEmpty || response.file == null) {
-        return null;
-      }
-      return await processImage(response.file!.path, 'camera_recovered');
-    } catch (e) {
-      debugPrint('Error retrieving lost camera data: $e');
-      return null;
-    }
+  /// Deletes a temporary/unconfirmed local capture photo if not remote.
+  Future<void> deleteUnusedCaptureImage(DamageReport report) async {
+    await _deleteLocalFileIfPresent(report.imagePath);
   }
 
-  /// Pick raw photo from device camera.
-  Future<String?> pickCameraPhoto() async {
+  /// Deletes an orphaned Stage 2 depth heatmap PNG if not remote.
+  Future<void> deleteUnusedDepthMap(DamageReport report) async {
+    await _deleteLocalFileIfPresent(report.depthMapPath);
+  }
+
+  /// Deletes both primary capture image and depth heatmap for discarded scans.
+  Future<void> deleteReportFiles(DamageReport report) async {
+    await _deleteLocalFileIfPresent(report.imagePath);
+    await _deleteLocalFileIfPresent(report.depthMapPath);
+  }
+
+  Future<void> _deleteLocalFileIfPresent(String? filePath) async {
+    if (filePath == null || filePath.isEmpty) return;
+    if (filePath.startsWith('http://') || filePath.startsWith('https://')) {
+      return;
+    }
     try {
-      final XFile? photo = await _picker.pickImage(source: ImageSource.camera);
-      return photo?.path;
+      final file = File(filePath);
+      if (await file.exists()) {
+        await file.delete();
+      }
     } catch (e) {
-      debugPrint('Camera pick error: $e');
-      return null;
+      debugPrint('[DetectionService] File cleanup skipped ($filePath): $e');
     }
   }
 
@@ -162,30 +182,6 @@ class DetectionService {
     try {
       final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
       return image?.path;
-    } catch (e) {
-      debugPrint('Gallery pick error: $e');
-      return null;
-    }
-  }
-
-  /// Capture image using device camera and run detection
-  Future<DetectionResult?> captureFromCamera() async {
-    try {
-      final path = await pickCameraPhoto();
-      if (path == null) return null;
-      return await processImage(path, 'camera');
-    } catch (e) {
-      debugPrint('Camera capture error: $e');
-      return null;
-    }
-  }
-
-  /// Pick image from gallery and run detection
-  Future<DetectionResult?> pickFromGallery() async {
-    try {
-      final path = await pickGalleryPhoto();
-      if (path == null) return null;
-      return await processImage(path, 'gallery');
     } catch (e) {
       debugPrint('Gallery pick error: $e');
       return null;
@@ -223,7 +219,31 @@ class DetectionService {
 
     DamageReport report;
 
-    if (tfliteResult.hasDetections ||
+    if (!tfliteResult.modelExecuted) {
+      await _deleteLocalFileIfPresent(permanentPath);
+      final errorReport = DamageReport(
+        id: reportId,
+        userId: AuthService.instance.currentUser?.id,
+        damageType: 'No Damage Detected',
+        severity: 'Low',
+        latitude: loc.lat,
+        longitude: loc.lng,
+        address: address,
+        timestamp: DateTime.now(),
+        status: 'detected',
+        confidenceScore: 0.0,
+        reportedBy: 'You',
+        notes: tfliteResult.errorMessage ?? 'Road AI detection failed.',
+      );
+      return DetectionResult(
+        report: errorReport,
+        confidence: 0.0,
+        isRealLocation: loc.isReal,
+        imageSource: source,
+        saveOutcome: DetectionSaveOutcome.error,
+        errorMessage: tfliteResult.errorMessage ?? 'Road AI detection failed.',
+      );
+    } else if (tfliteResult.hasDetections ||
         (tfliteResult.modelExecuted &&
             tfliteResult.bestCandidate != null &&
             tfliteResult.maxConfidence >= 0.12)) {
@@ -342,6 +362,9 @@ class DetectionService {
       confidence: report.confidenceScore,
       isRealLocation: loc.isReal,
       imageSource: source,
+      saveOutcome: ReportRepository.isNoDamageType(report.damageType)
+          ? DetectionSaveOutcome.noDamage
+          : DetectionSaveOutcome.savedNew,
     );
   }
 
@@ -351,6 +374,7 @@ class DetectionService {
   Future<DetectionResult> estimateDepthForReport(
     DetectionResult initialResult,
   ) async {
+    if (initialResult.hasError) return initialResult;
     final report = initialResult.report;
     final potholeHazards = report.detections.where((hazard) {
       final l = hazard.label.toLowerCase();
@@ -435,19 +459,21 @@ class DetectionService {
       final file = File(imagePath);
       if (!await file.exists()) {
         return const ImageQualityResult(
-          isAcceptable: true,
-          meanBrightness: 0.5,
-          blurScore: 100.0,
+          isAcceptable: false,
+          meanBrightness: 0.0,
+          blurScore: 0.0,
+          warningMessage: 'Captured image file could not be read.',
         );
       }
       final bytes = await file.readAsBytes();
       return await compute(evaluateImageQualityFromBytes, bytes);
     } catch (e) {
-      debugPrint('[DetectionService] Quality check skipped: $e');
+      debugPrint('[DetectionService] Quality check error: $e');
       return const ImageQualityResult(
-        isAcceptable: true,
-        meanBrightness: 0.5,
-        blurScore: 100.0,
+        isAcceptable: false,
+        meanBrightness: 0.0,
+        blurScore: 0.0,
+        warningMessage: 'Unable to validate image quality.',
       );
     }
   }
@@ -458,9 +484,10 @@ class DetectionService {
     final decoded = img.decodeImage(bytes);
     if (decoded == null) {
       return const ImageQualityResult(
-        isAcceptable: true,
-        meanBrightness: 0.5,
-        blurScore: 100.0,
+        isAcceptable: false,
+        meanBrightness: 0.0,
+        blurScore: 0.0,
+        warningMessage: 'Corrupted or unsupported image data.',
       );
     }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
@@ -14,11 +15,13 @@ class ReportRepository extends ChangeNotifier {
   static final ReportRepository instance = ReportRepository._internal();
 
   bool _isInitialized = false;
+  Future<void>? _initFuture;
   bool get isInitialized => _isInitialized;
 
   ReportRepository._internal() {
     _initializeSampleData();
     AuthService.instance.addListener(_onAuthChanged);
+    AuthService.instance.registerSignOutHook(clearSessionOnSignOut);
     init();
   }
 
@@ -38,9 +41,6 @@ class ReportRepository extends ChangeNotifier {
   bool _vibrationEnabled = true;
   bool _pushNotificationsEnabled = true;
   bool _criticalOnlyAlerts = false;
-  String _aiModel = 'RTT_float32.tflite (YOLOv8 On-Device)';
-  bool _autoGpsTagging = true;
-  bool _highResCapture = true;
   double _kmCovered = 0.0;
   Timer? _kmDebounce;
 
@@ -67,9 +67,6 @@ class ReportRepository extends ChangeNotifier {
   bool get vibrationEnabled => _vibrationEnabled;
   bool get pushNotificationsEnabled => _pushNotificationsEnabled;
   bool get criticalOnlyAlerts => _criticalOnlyAlerts;
-  String get aiModel => _aiModel;
-  bool get autoGpsTagging => _autoGpsTagging;
-  bool get highResCapture => _highResCapture;
 
   List<DamageReport> get userCaptures {
     final currentUserId = AuthService.instance.currentUser?.id;
@@ -78,8 +75,8 @@ class ReportRepository extends ChangeNotifier {
     final currentUserEmail =
         AuthService.instance.displayEmail.trim().toLowerCase();
     return _reports.where((r) {
-      if (currentUserId != null && r.userId != null && r.userId!.isNotEmpty) {
-        return r.userId == currentUserId;
+      if (r.userId != null && r.userId!.isNotEmpty) {
+        return currentUserId != null && r.userId == currentUserId;
       }
       final repBy = r.reportedBy.trim().toLowerCase();
       if (repBy == 'you') return true;
@@ -118,20 +115,13 @@ class ReportRepository extends ChangeNotifier {
       }).toList();
 
   List<DamageReport> get detectedReports => _reports
-      .where((r) => !r.isRejected && !isNoDamageType(r.damageType))
+      .where(
+        (r) =>
+            !r.isRejected &&
+            !r.isFalseDetection &&
+            !isNoDamageType(r.damageType),
+      )
       .toList();
-
-  List<HazardAlert> get alertsInRadius {
-    return _alerts.where((a) {
-      if (a.distanceMeters <= 0) return false;
-      if (isNoDamageType(a.damageType)) return false;
-      final matchesRadius = a.distanceMeters <= _alertRadius;
-      if (_criticalOnlyAlerts) {
-        return matchesRadius && (a.severity == 'Critical' || a.severity == 'High');
-      }
-      return matchesRadius;
-    }).toList();
-  }
 
   /// Returns active road hazards physically within [alertRadius] of [userLocation].
   /// When [headingDegrees] is provided and [forwardOnly] is enabled, hazards
@@ -223,7 +213,8 @@ class ReportRepository extends ChangeNotifier {
             math.cos(lat2 * p) *
             (1 - math.cos((lon2 - lon1) * p)) /
             2;
-    return 12742000 * math.asin(math.sqrt(math.max(0.0, a))); // 2 * R * 1000 m
+    return 12742000 *
+        math.asin(math.sqrt(math.min(1.0, math.max(0.0, a)))); // 2 * R * 1000 m
   }
 
   /// Finds existing active hazards within [thresholdMeters] (default 18m).
@@ -244,13 +235,13 @@ class ReportRepository extends ChangeNotifier {
         final d1 = item.damageType.toLowerCase().replaceAll(' ', '');
         final d2 = damageType.toLowerCase().replaceAll(' ', '');
         if (!d1.contains(d2) && !d2.contains(d1)) {
-          final isCrack1 = d1.contains('crack');
-          final isCrack2 = d2.contains('crack');
-          final isPothole1 = d1.contains('pothole');
-          final isPothole2 = d2.contains('pothole');
-          if ((isCrack1 && isCrack2) || (isPothole1 && isPothole2)) {
-            // compatible types
-          } else {
+          final isMulti1 = d1.contains('multiple');
+          final isMulti2 = d2.contains('multiple');
+          final isCrack1 = d1.contains('crack') || isMulti1;
+          final isCrack2 = d2.contains('crack') || isMulti2;
+          final isPothole1 = d1.contains('pothole') || isMulti1;
+          final isPothole2 = d2.contains('pothole') || isMulti2;
+          if (!((isCrack1 && isCrack2) || (isPothole1 && isPothole2))) {
             return false;
           }
         }
@@ -277,10 +268,8 @@ class ReportRepository extends ChangeNotifier {
       seenReportIds.add(report.id);
       seenReportIds.add('HZD-${report.id}');
       bool isUser = false;
-      if (currentUserId != null &&
-          report.userId != null &&
-          report.userId!.isNotEmpty) {
-        isUser = report.userId == currentUserId;
+      if (report.userId != null && report.userId!.isNotEmpty) {
+        isUser = currentUserId != null && report.userId == currentUserId;
       } else {
         final repBy = report.reportedBy.trim().toLowerCase();
         isUser = repBy == 'you' ||
@@ -325,7 +314,7 @@ class ReportRepository extends ChangeNotifier {
 
     // 2. Add alerts that are not already from reports
     for (final alert in _alerts) {
-      if (isNoDamageType(alert.damageType)) continue;
+      if (!alert.isActive || isNoDamageType(alert.damageType)) continue;
       if (!seenReportIds.contains(alert.id)) {
         double dist = alert.distanceMeters;
         if (userLocation != null) {
@@ -475,8 +464,13 @@ class ReportRepository extends ChangeNotifier {
   }
 
   /// Hydrates the repository from the local SQLite database.
-  Future<void> init() async {
-    if (_isInitialized) return;
+  Future<void> init() {
+    if (_isInitialized) return Future.value();
+    _initFuture ??= _performInit();
+    return _initFuture!;
+  }
+
+  Future<void> _performInit() async {
     try {
       final db = DatabaseService.instance;
       final savedReports = await db.getAllReports();
@@ -484,7 +478,8 @@ class ReportRepository extends ChangeNotifier {
       final savedSettings = await db.getAllSettings();
 
       if (savedReports.isNotEmpty) {
-        _reports = savedReports;
+        _reports = List<DamageReport>.from(savedReports)
+          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
       }
 
       if (savedAlerts.isNotEmpty) {
@@ -530,15 +525,6 @@ class ReportRepository extends ChangeNotifier {
       if (savedSettings.containsKey('criticalOnlyAlerts')) {
         _criticalOnlyAlerts = savedSettings['criticalOnlyAlerts'] == 'true';
       }
-      if (savedSettings.containsKey('aiModel')) {
-        _aiModel = savedSettings['aiModel']!;
-      }
-      if (savedSettings.containsKey('autoGpsTagging')) {
-        _autoGpsTagging = savedSettings['autoGpsTagging'] == 'true';
-      }
-      if (savedSettings.containsKey('highResCapture')) {
-        _highResCapture = savedSettings['highResCapture'] == 'true';
-      }
       if (savedSettings.containsKey('kmCovered')) {
         _kmCovered =
             double.tryParse(savedSettings['kmCovered']!) ?? _kmCovered;
@@ -549,6 +535,8 @@ class ReportRepository extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('[ReportRepository] Error initializing from database: $e');
+    } finally {
+      _initFuture = null;
     }
   }
 
@@ -642,26 +630,16 @@ class ReportRepository extends ChangeNotifier {
     DatabaseService.instance.saveSetting('criticalOnlyAlerts', val.toString());
   }
 
-  void toggleAutoGps(bool val) {
-    _autoGpsTagging = val;
-    notifyListeners();
-    DatabaseService.instance.saveSetting('autoGpsTagging', val.toString());
-  }
-
-  void toggleHighRes(bool val) {
-    _highResCapture = val;
-    notifyListeners();
-    DatabaseService.instance.saveSetting('highResCapture', val.toString());
-  }
-
-  void setAiModel(String model) {
-    _aiModel = model;
-    notifyListeners();
-    DatabaseService.instance.saveSetting('aiModel', model);
-  }
-
+  /// Inserts [report] in descending timestamp order so newest captures remain first.
   Future<void> addReport(DamageReport report) async {
-    _reports.insert(0, report);
+    final insertIdx = _reports.indexWhere(
+      (r) => !r.timestamp.isAfter(report.timestamp),
+    );
+    if (insertIdx == -1) {
+      _reports.add(report);
+    } else {
+      _reports.insert(insertIdx, report);
+    }
     HazardAlert? alert;
     if (!report.isClosed && !isNoDamageType(report.damageType)) {
       alert = HazardAlert(
@@ -820,10 +798,16 @@ class ReportRepository extends ChangeNotifier {
       }
       if (voterId.isNotEmpty) resolveVoters.add(voterId);
 
+      final nextStatus = (current.isResolved ||
+              DamageReport.isActiveRepairWorkStatus(current.status) ||
+              current.status.trim().toLowerCase() == 'repair_submitted')
+          ? current.status
+          : 'pending_resolution';
+
       final updated = current.copyWith(
         resolveVotesCount: current.resolveVotesCount + 1,
         resolveVotedUserIds: resolveVoters,
-        status: current.isResolved ? current.status : 'pending_resolution',
+        status: nextStatus,
         lastVerifiedAt: DateTime.now(),
       );
 
@@ -843,49 +827,100 @@ class ReportRepository extends ChangeNotifier {
     final idx = _reports.indexWhere((r) => r.id == report.id);
     if (idx != -1) {
       _reports[idx] = report;
-      _recalculateStats();
-      notifyListeners();
     }
-    await DatabaseService.instance.insertReport(report);
-  }
-
-  void toggleResolve(String reportId) {
-    final idx = _reports.indexWhere((r) => r.id == reportId);
-    if (idx != -1) {
-      final current = _reports[idx];
-      final newStatus = current.isResolved ? 'detected' : 'resolved';
-      _reports[idx] = current.copyWith(status: newStatus);
-
-      final alertIdx = _alerts.indexWhere((a) => a.id == 'HZD-$reportId');
-      if (alertIdx != -1) {
+    final alertId = 'HZD-${report.id}';
+    final shouldDeactivateAlert =
+        report.isClosed || report.isRejected || report.isFalseDetection;
+    final alertIdx = _alerts.indexWhere((a) => a.id == alertId);
+    if (alertIdx != -1) {
+      if (shouldDeactivateAlert) {
+        _alerts[alertIdx] = _alerts[alertIdx].copyWith(isActive: false);
+      } else {
         _alerts[alertIdx] = _alerts[alertIdx].copyWith(
-          isActive: newStatus == 'detected',
+          title: '${report.severity} ${report.damageType}',
+          severity: report.severity,
+          address: report.address,
+          damageType: report.damageType,
+          isActive: true,
         );
       }
-      _recalculateStats();
-      notifyListeners();
-
-      // Persist to SQLite
-      DatabaseService.instance.updateReportStatus(reportId, newStatus);
-      if (alertIdx != -1) {
-        DatabaseService.instance
-            .updateAlertActive('HZD-$reportId', newStatus == 'detected');
-      }
+    }
+    _recalculateStats();
+    notifyListeners();
+    await DatabaseService.instance.insertReport(report);
+    if (alertIdx != -1) {
+      await DatabaseService.instance
+          .updateAlertActive(alertId, !shouldDeactivateAlert);
     }
   }
 
-  void deleteReport(String reportId) {
+  static void _deleteLocalMediaIfUnused(String? path) {
+    if (path == null || path.isEmpty) return;
+    if (path.startsWith('http://') || path.startsWith('https://')) return;
+    try {
+      final f = File(path);
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+  }
+
+  Future<void> deleteReport(
+    String reportId, {
+    bool deleteRemoteIfOwned = false,
+  }) async {
+    final existing = getReportById(reportId);
     _reports.removeWhere((r) => r.id == reportId);
     _alerts.removeWhere((a) => a.id == 'HZD-$reportId');
     _recalculateStats();
     notifyListeners();
 
-    // Persist to SQLite
-    DatabaseService.instance.deleteReport(reportId);
-    DatabaseService.instance.deleteAlert('HZD-$reportId');
+    if (existing != null) {
+      _deleteLocalMediaIfUnused(existing.imagePath);
+      _deleteLocalMediaIfUnused(existing.depthMapPath);
+      for (final p in existing.galleryPhotos) {
+        _deleteLocalMediaIfUnused(p);
+      }
+      final currentUid = AuthService.instance.currentUser?.id;
+      if (deleteRemoteIfOwned &&
+          currentUid != null &&
+          (existing.userId == null || existing.userId == currentUid)) {
+        await SyncService.instance.deleteRemoteReport(reportId);
+      }
+    }
+
+    await DatabaseService.instance.deleteReport(reportId);
+    await DatabaseService.instance.deleteAlert('HZD-$reportId');
+  }
+
+  /// Clears user-scoped reports, alerts, and distance metrics when signing out
+  /// so subsequent accounts on the same device do not inherit offline captures.
+  Future<void> clearSessionOnSignOut() async {
+    _kmDebounce?.cancel();
+    _radiusDebounce?.cancel();
+    for (final r in _reports) {
+      if (r.userId == null || r.reportedBy.trim().toLowerCase() == 'you') {
+        _deleteLocalMediaIfUnused(r.imagePath);
+        _deleteLocalMediaIfUnused(r.depthMapPath);
+      }
+    }
+    _reports.clear();
+    _alerts.clear();
+    _kmCovered = 0.0;
+    _recalculateStats();
+    notifyListeners();
+    await DatabaseService.instance.clearAllReports();
+    await DatabaseService.instance.clearAllAlerts();
+    await DatabaseService.instance.saveSetting('kmCovered', '0.0');
+  }
+
+  @visibleForTesting
+  void disposeTimersForTest() {
+    _kmDebounce?.cancel();
+    _radiusDebounce?.cancel();
   }
 
   void clearAllReports() {
+    _kmDebounce?.cancel();
+    _radiusDebounce?.cancel();
     _reports.clear();
     _alerts.clear();
     _recalculateStats();

@@ -2,19 +2,24 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_compass/flutter_compass.dart';
+import 'auth_service.dart';
 
 /// Centralized service managing phone hardware compass sensor events,
 /// adaptive low-pass smoothing, deadband filtering, and GPS course heading fallback.
 class CompassService extends ChangeNotifier {
   static final CompassService instance = CompassService._internal();
-  CompassService._internal();
+  CompassService._internal() {
+    AuthService.instance.registerSignOutHook(() async => stop());
+  }
 
   StreamSubscription<CompassEvent>? _compassSub;
   final StreamController<double> _headingStreamController =
       StreamController<double>.broadcast();
 
   double _currentHeading = 0.0;
+  bool _hasInitialReading = false;
   bool _hasCompassSensor = false;
+  DateTime? _lastHardwareCompassAt;
   bool _isListening = false;
 
   /// Smoothed real-time heading angle in degrees (0.0 .. 359.9)
@@ -39,13 +44,16 @@ class CompassService extends ChangeNotifier {
   /// Start listening to device compass sensor events
   void start() {
     if (_isListening) return;
-    _isListening = true;
 
     try {
-      _compassSub = FlutterCompass.events?.listen(
+      final stream = FlutterCompass.events;
+      if (stream == null) return;
+      _compassSub = stream.listen(
         (event) {
           final heading = event.heading;
           if (heading != null && heading.isFinite) {
+            _lastHardwareCompassAt = DateTime.now();
+            _hasCompassSensor = true;
             _onCompassUpdate(heading);
           }
         },
@@ -54,7 +62,9 @@ class CompassService extends ChangeNotifier {
         },
         cancelOnError: false,
       );
+      _isListening = true;
     } catch (e) {
+      _isListening = false;
       debugPrint('CompassService initialization error: $e');
     }
   }
@@ -66,10 +76,19 @@ class CompassService extends ChangeNotifier {
     _isListening = false;
   }
 
-  /// Process raw sensor reading with adaptive deadband and low-pass filter
+  /// Process raw sensor reading with initial snap, adaptive deadband, and low-pass filter.
   void _onCompassUpdate(double rawHeading) {
-    _hasCompassSensor = true;
     final normalized = (rawHeading % 360.0 + 360.0) % 360.0;
+
+    if (!_hasInitialReading) {
+      _hasInitialReading = true;
+      _currentHeading = normalized;
+      if (!_headingStreamController.isClosed) {
+        _headingStreamController.add(_currentHeading);
+      }
+      notifyListeners();
+      return;
+    }
 
     // Calculate shortest angular difference between reading and current smoothed heading
     final diff = _calcShortestAngleDiff(normalized, _currentHeading);
@@ -83,13 +102,19 @@ class CompassService extends ChangeNotifier {
     _currentHeading = (_currentHeading + diff * factor) % 360.0;
     if (_currentHeading < 0) _currentHeading += 360.0;
 
-    _headingStreamController.add(_currentHeading);
+    if (!_headingStreamController.isClosed) {
+      _headingStreamController.add(_currentHeading);
+    }
     notifyListeners();
   }
 
-  /// Use GPS course heading as complementary source if compass hardware is unavailable or in vehicle
+  /// Use GPS course heading as complementary source if hardware compass is unavailable or stale.
   void updateFromGpsCourse(double gpsHeading, double speedMps) {
-    if (!_hasCompassSensor && gpsHeading >= 0 && speedMps > 0.5) {
+    final hardwareFresh = _lastHardwareCompassAt != null &&
+        DateTime.now().difference(_lastHardwareCompassAt!) <
+            const Duration(seconds: 5);
+    if (!hardwareFresh && gpsHeading.isFinite && gpsHeading >= 0 && speedMps > 0.5) {
+      _hasCompassSensor = false;
       _onCompassUpdate(gpsHeading);
     }
   }
@@ -139,8 +164,8 @@ class CompassService extends ChangeNotifier {
 
   @override
   void dispose() {
+    // Singleton keeps stream controller open so listeners across tab re-mounts still work
     stop();
-    _headingStreamController.close();
     super.dispose();
   }
 }
