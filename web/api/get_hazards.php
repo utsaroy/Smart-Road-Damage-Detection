@@ -57,12 +57,16 @@ try {
                 id, title, severity, status, latitude, longitude, road_name,
                 division, district, upazilla,
                 confidence, defects_count, hazards_breakdown, image_url,
-                user_id, user_name, device_model, reported_at
+                user_id, user_name, device_model, reported_at,
+                damage_type, address, damage_area_sqm, crack_width_mm, estimated_depth_cm,
+                priority_score, verification_count, resolve_votes_count, is_false_detection, depth_map_url
             ) VALUES (
                 :id, :title, :severity, :status, :latitude, :longitude, :road_name,
                 :division, :district, :upazilla,
                 :confidence, :defects_count, :hazards_breakdown, :image_url,
-                :user_id, :user_name, :device_model, :reported_at
+                :user_id, :user_name, :device_model, :reported_at,
+                :damage_type, :address, :damage_area_sqm, :crack_width_mm, :estimated_depth_cm,
+                :priority_score, :verification_count, :resolve_votes_count, :is_false_detection, :depth_map_url
             )
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
@@ -79,18 +83,34 @@ try {
                 image_url = excluded.image_url,
                 user_id = excluded.user_id,
                 user_name = excluded.user_name,
-                reported_at = excluded.reported_at
+                reported_at = excluded.reported_at,
+                damage_type = excluded.damage_type,
+                address = excluded.address,
+                damage_area_sqm = excluded.damage_area_sqm,
+                crack_width_mm = excluded.crack_width_mm,
+                estimated_depth_cm = excluded.estimated_depth_cm,
+                priority_score = excluded.priority_score,
+                verification_count = excluded.verification_count,
+                resolve_votes_count = excluded.resolve_votes_count,
+                is_false_detection = excluded.is_false_detection,
+                depth_map_url = excluded.depth_map_url
         ");
 
         foreach ($supabase_reports as $sr) {
             $rep_id = $sr['id'] ?? ('RPT-' . time());
-            $title = $sr['damage_type'] ?? 'Pothole Defect';
+            $damage_type = $sr['damage_type'] ?? 'Pothole';
+            $title = $damage_type ?: 'Pothole Defect';
             $sev = strtoupper($sr['severity'] ?? 'HIGH');
             $st = strtolower($sr['status'] ?? 'detected');
             $lat = floatval($sr['latitude'] ?? 22.8985);
             $lng = floatval($sr['longitude'] ?? 89.5003);
-            $road = !empty($sr['address']) ? $sr['address'] : 'OpenStreetMap Survey Route';
+            $address = trim($sr['address'] ?? '');
+            $road = !empty($sr['road_name']) ? $sr['road_name'] : (!empty($address) ? $address : 'OpenStreetMap Survey Route');
             $conf = floatval($sr['confidence_score'] ?? 0.65);
+
+            $dmg_area = floatval($sr['damage_area_sq_m'] ?? $sr['damage_area_sqm'] ?? 0.0);
+            $crack_width = floatval($sr['crack_width_mm'] ?? 0.0);
+            $est_depth = floatval($sr['estimated_depth_cm'] ?? 0.0);
             
             $dets = $sr['detections'] ?? [];
             if (is_string($dets)) {
@@ -108,14 +128,22 @@ try {
                 }
                 $coverage = isset($d['width'], $d['height']) ? round($d['width'] * $d['height'] * 100, 1) : 3.5;
                 $c_score = isset($d['confidence']) ? round($d['confidence'] * 100) : round($conf * 100);
+                $d_depth = isset($d['depthCm']) ? floatval($d['depthCm']) : (isset($d['depth_cm']) ? floatval($d['depth_cm']) : null);
+                if ($d_depth !== null && $d_depth > 0 && $est_depth <= 0) {
+                    $est_depth = max($est_depth, $d_depth);
+                }
 
-                $breakdown[] = [
+                $item = [
                     'id' => $idx + 1,
                     'type' => $lbl,
                     'surface_coverage' => $coverage,
                     'confidence' => $c_score,
                     'box' => $box
                 ];
+                if ($d_depth !== null && $d_depth > 0) {
+                    $item['depthCm'] = $d_depth;
+                }
+                $breakdown[] = $item;
             }
 
             $img = $sr['image_url'] ?? '';
@@ -144,7 +172,17 @@ try {
                 ':user_id' => $uid,
                 ':user_name' => $uname,
                 ':device_model' => $dev,
-                ':reported_at' => $created
+                ':reported_at' => $created,
+                ':damage_type' => $damage_type,
+                ':address' => $address,
+                ':damage_area_sqm' => $dmg_area,
+                ':crack_width_mm' => $crack_width,
+                ':estimated_depth_cm' => $est_depth,
+                ':priority_score' => floatval($sr['priority_score'] ?? 0.0),
+                ':verification_count' => intval($sr['verification_count'] ?? 0),
+                ':resolve_votes_count' => intval($sr['resolve_votes_count'] ?? 0),
+                ':is_false_detection' => !empty($sr['is_false_detection']) ? 1 : 0,
+                ':depth_map_url' => $sr['depth_map_url'] ?? null
             ]);
         }
 
@@ -220,6 +258,10 @@ try {
         $r['latitude'] = floatval($r['latitude']);
         $r['longitude'] = floatval($r['longitude']);
         $r['confidence_pct'] = round(floatval($r['confidence']) * 100, 1);
+        $r['damage_area_sqm'] = floatval($r['damage_area_sqm'] ?? 0);
+        $r['damage_area_sq_m'] = $r['damage_area_sqm'];
+        $r['crack_width_mm'] = floatval($r['crack_width_mm'] ?? 0);
+        $r['estimated_depth_cm'] = floatval($r['estimated_depth_cm'] ?? 0);
         $r['priority_score'] = floatval($r['priority_score'] ?? 0);
         $r['verification_count'] = intval($r['verification_count'] ?? 0);
         $r['resolve_votes_count'] = intval($r['resolve_votes_count'] ?? 0);

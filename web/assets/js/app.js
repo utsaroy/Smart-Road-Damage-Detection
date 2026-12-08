@@ -709,8 +709,9 @@ function openInspectionModal(reportId) {
                     boxDiv.style.width = `${widthPct}%`;
                     boxDiv.style.height = `${heightPct}%`;
 
+                    const isBnModal = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn');
                     const confVal = item.confidence <= 1 ? Math.round(item.confidence * 100) : (item.confidence || '');
-                    const depthStr = item.depthCm ? ` • Depth ${Number(item.depthCm).toFixed(1)} cm` : '';
+                    const depthStr = item.depthCm ? ` • ${isBnModal ? 'গভীরতা' : 'Depth'} ${formatNumber(Number(item.depthCm).toFixed(1))} ${isBnModal ? 'সেমি' : 'cm'}` : '';
                     const labelSpan = document.createElement('span');
                     labelSpan.className = 'absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-rose-600 text-white font-mono text-[9px] font-bold shadow-xs whitespace-nowrap';
                     labelSpan.textContent = `${item.type || item.label || 'Pothole'} ${confVal}%${depthStr}`;
@@ -756,28 +757,32 @@ function openInspectionModal(reportId) {
     document.getElementById('modal-inference').textContent = `${report.model_name || 'best.tflite'} (${formatNumber(report.inference_time_ms || 1575)}ms ${t('modal_inference_suffix')})`;
 
     // Physical Measurements from Android App DamageReport
+    const isBn = (typeof currentAppLang !== 'undefined' && currentAppLang === 'bn');
     const dmgTypeEl = document.getElementById('modal-damage-type');
     if (dmgTypeEl) dmgTypeEl.textContent = translateDefectType(report.damage_type || 'Pothole');
 
     const depthEl = document.getElementById('modal-depth');
     if (depthEl) {
-        depthEl.textContent = (report.estimated_depth_cm && report.estimated_depth_cm > 0) 
-            ? `${formatNumber(report.estimated_depth_cm)} cm` 
-            : '--';
+        const depthVal = Number(report.estimated_depth_cm);
+        depthEl.textContent = depthVal > 0
+            ? `${formatNumber(depthVal.toFixed(1))} ${isBn ? 'সেমি' : 'cm'}`
+            : (isBn ? '-- সেমি' : '-- cm');
     }
 
     const crackEl = document.getElementById('modal-crack-width');
     if (crackEl) {
-        crackEl.textContent = (report.crack_width_mm && report.crack_width_mm > 0) 
-            ? `${formatNumber(report.crack_width_mm)} mm` 
-            : '--';
+        const crackVal = Number(report.crack_width_mm);
+        crackEl.textContent = crackVal > 0
+            ? `${formatNumber(crackVal.toFixed(1))} ${isBn ? 'মিমি' : 'mm'}`
+            : (isBn ? '-- মিমি' : '-- mm');
     }
 
     const areaEl = document.getElementById('modal-area');
     if (areaEl) {
-        areaEl.textContent = (report.damage_area_sqm && report.damage_area_sqm > 0) 
-            ? `${formatNumber(report.damage_area_sqm)} m²` 
-            : '--';
+        const areaVal = Number(report.damage_area_sq_m ?? report.damage_area_sqm);
+        areaEl.textContent = areaVal > 0
+            ? `${formatNumber(areaVal.toFixed(2))} ${isBn ? 'বর্গমি.' : 'm²'}`
+            : (isBn ? '-- বর্গমি.' : '-- m²');
     }
 
     // Hazards breakdown list
